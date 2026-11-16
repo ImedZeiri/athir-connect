@@ -59,11 +59,6 @@ export const routes: Routes = [
     data: { titleKey: 'seo.contactTitle' }
   },
   {
-    path: 'login',
-    loadComponent: () => import('./features/login/login-page.component').then(m => m.LoginPageComponent),
-    data: { titleKey: 'Connexion' }
-  },
-  {
     path: 'dashboard',
     loadComponent: () => import('./features/dashboard/dashboard-page.component').then(m => m.DashboardPageComponent),
     canActivate: [authGuard],

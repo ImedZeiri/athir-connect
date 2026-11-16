@@ -136,7 +136,7 @@
             }
           </div>
         } @else {
-          <a class="login-link" routerLink="/login" (click)="closeMenu()">{{ t('app.login') }}</a>
+          <button class="login-link" type="button" (click)="openLogin()">{{ t('app.login') }}</button>
         }
       </div>
     </nav>

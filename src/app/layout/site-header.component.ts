@@ -13,6 +13,7 @@ import {
 import { NavigationEnd, Router, RouterLink } from '@angular/router';
 import { filter, Subscription } from 'rxjs';
 import { UserRole, AuthService } from '../core/services/auth.service';
+import { LoginModalService } from '../core/services/login-modal.service';
 
 interface HeaderLink {
   key: string;
@@ -176,6 +177,7 @@ export class SiteHeaderComponent implements OnDestroy {
   private readonly auth = inject(AuthService);
   private readonly host = inject(ElementRef<HTMLElement>);
   private readonly router = inject(Router);
+  private readonly loginModal = inject(LoginModalService);
 
   @Input() copy: Record<string, string> = {};
   @Input() language = 'fr';
@@ -315,6 +317,12 @@ export class SiteHeaderComponent implements OnDestroy {
   selectLanguage(event: Event): void {
     const select = event.target as HTMLSelectElement;
     this.languageChange.emit(select.value);
+  }
+
+  /** Ouvre la fenêtre de connexion (modal) au lieu de naviguer vers /login. */
+  openLogin(): void {
+    this.closeMenu();
+    this.loginModal.open();
   }
 
   logout(): void {

@@ -1,4 +1,4 @@
-import { Component, signal, inject } from '@angular/core';
+import { Component, signal, inject, Input, Output, EventEmitter } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../core/services/auth.service';
@@ -30,7 +30,10 @@ interface DemoAccount {
             <p class="tagline"><span class="rule" aria-hidden="true"></span>Apprendre. Se préparer. Aller plus loin.</p>
           </div>
 
-          <a class="back-home" routerLink="/">← Retour au site</a>
+          @if (modal) {
+          } @else {
+            <a class="back-home" routerLink="/">← Retour au site</a>
+          }
         </aside>
 
         <!-- Formulaire -->
@@ -105,8 +108,8 @@ interface DemoAccount {
   `,
   styles: [`
     :host {
-      --blue: #1d3fa8;
-      --navy: #0f2566;
+      --blue: #0f1e3d;
+      --navy: #1a3a6b;
       --yellow: #f2b632;
       --red: #d7263d;
       --white: #ffffff;
@@ -126,9 +129,7 @@ interface DemoAccount {
       display: grid;
       place-items: center;
       padding: 28px 16px;
-      background:
-        radial-gradient(circle at 8% 0%, rgb(242 182 50 / 16%) 0, transparent 36%),
-        var(--bg);
+      background: transparent;
     }
 
     .login-card {
@@ -179,6 +180,9 @@ interface DemoAccount {
     .brand-content {
       position: relative;
       margin-block-start: 20px;
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 12px;
+      font-style: italic;
       img {
         display: block;
         width: 72px;
@@ -191,25 +195,25 @@ interface DemoAccount {
       }
     }
 
-    /* Nom de marque : même traitement que l'en-tête du site (capitales espacées) */
+    /* Nom de marque : hérite de Georgia 12px, mais reste droit et en gras */
     .brand-name {
       margin: 0 0 10px;
-      font-size: 1.25rem;
+      font-size: 13px;
       font-weight: 700;
+      font-style: normal;
       letter-spacing: .12em;
       line-height: 1.2;
       color: var(--white);
     }
 
-    /* Slogan : repris de l'en-tête, avec son filet jaune */
+    /* Slogan : Georgia 12px italique (hérité de .brand-content) */
     .tagline {
       display: flex;
       align-items: center;
       gap: 10px;
       margin: 0;
-      font-family: var(--font-display, Georgia, 'Times New Roman', serif);
+      font-size: 12px;
       font-style: italic;
-      font-size: 1rem;
       line-height: 1.45;
       color: rgb(255 255 255 / 88%);
       .rule {
@@ -225,6 +229,7 @@ interface DemoAccount {
       align-self: flex-start;
       font-size: .82rem;
       font-weight: 600;
+      font-style: normal;
       color: var(--white);
       text-decoration: none;
       padding-block: 4px;
@@ -233,12 +238,20 @@ interface DemoAccount {
       &:focus-visible { outline: 3px solid var(--yellow); outline-offset: 4px; border-radius: 2px; }
     }
 
-    /* ---------- Formulaire ---------- */
+    /* ---------- Formulaire (centré) ---------- */
     .form-panel {
       padding: 34px 36px 26px;
       display: flex;
       flex-direction: column;
+      justify-content: center;   /* centrage vertical */
+      align-items: center;       /* centrage horizontal */
       gap: 18px;
+    }
+
+    /* on limite la largeur du contenu du formulaire pour qu'il reste lisible */
+    .form-panel > * {
+      width: 100%;
+      max-width: 360px;
     }
 
     .form-head {
@@ -345,7 +358,7 @@ interface DemoAccount {
       height: 46px;
       border: none;
       border-radius: 12px;
-      background: var(--blue);
+      background: var(--navy);
       color: var(--white);
       font-family: inherit;
       font-size: .95rem;
@@ -419,7 +432,7 @@ interface DemoAccount {
 
     /* ---------- Responsive ---------- */
     @media (max-width: 820px) {
-      .login-card { grid-template-columns: 1fr; max-width: 460px; }
+      .login-card { grid-template-columns: 1fr; max-width: 460px; height: auto; }
       .brand-panel { padding: 22px 24px 18px; gap: 12px; }
       .brand-content {
         margin-block-start: 0;
@@ -434,7 +447,10 @@ interface DemoAccount {
       .shape-red, .shape-ring { display: none; }
       .shape-yellow { width: 100px; height: 100px; inset-block-start: -38px; inset-inline-end: -28px; }
       .back-home { display: none; }
-      .form-panel { padding: 26px 22px 22px; }
+      .form-panel {
+        padding: 26px 22px 22px;
+        justify-content: flex-start; /* évite le centrage vertical sur mobile */
+      }
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -444,6 +460,8 @@ interface DemoAccount {
   `]
 })
 export class LoginPageComponent {
+  @Input() modal = false;
+  @Output() dismissed = new EventEmitter<void>();
   private readonly auth   = inject(AuthService);
   private readonly router = inject(Router);
 
