@@ -1,4 +1,5 @@
 import { Routes } from '@angular/router';
+import { authGuard } from './core/guards/auth.guard';
 
 export const routes: Routes = [
   {
@@ -58,10 +59,15 @@ export const routes: Routes = [
     data: { titleKey: 'seo.contactTitle' }
   },
   {
-    path: 'pre-registration',
-    loadComponent: () => import('./features/pre-registration/pre-registration-page.component')
-      .then((module) => module.PreRegistrationPageComponent),
-    data: { titleKey: 'seo.registrationTitle' }
+    path: 'login',
+    loadComponent: () => import('./features/login/login-page.component').then(m => m.LoginPageComponent),
+    data: { titleKey: 'Connexion' }
+  },
+  {
+    path: 'dashboard',
+    loadComponent: () => import('./features/dashboard/dashboard-page.component').then(m => m.DashboardPageComponent),
+    canActivate: [authGuard],
+    data: { titleKey: 'Dashboard' }
   },
   {
     path: '**',

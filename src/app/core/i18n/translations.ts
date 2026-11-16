@@ -6,7 +6,7 @@ const fr = {
   'nav.about': 'À propos',
   'nav.services': 'Nos services',
   'nav.contact': 'Contact',
-  'nav.apply': 'Préinscription',
+  'nav.apply': 'Connexion',
   'header.eyebrow': 'Un accompagnement à chaque étape',
   'header.openMenu': 'Ouvrir le menu',
   'header.closeMenu': 'Fermer le menu',
@@ -185,7 +185,7 @@ type TranslationKey = keyof typeof fr;
 
 const en: Record<TranslationKey, string> = {
   'brand.tagline': 'Learn. Prepare. Go further.',
-  'nav.home': 'Home', 'nav.about': 'About', 'nav.services': 'Services', 'nav.contact': 'Contact', 'nav.apply': 'Pre-register',
+  'nav.home': 'Home', 'nav.about': 'About', 'nav.services': 'Services', 'nav.contact': 'Contact', 'nav.apply': 'Login',
   'header.eyebrow': 'Guidance at every step', 'header.openMenu': 'Open menu', 'header.closeMenu': 'Close menu',
   'header.navigation': 'Main navigation', 'header.language': 'Choose language',
   'footer.description': 'Language opens doors. Clear guidance helps you move forward.',
@@ -329,7 +329,7 @@ const en: Record<TranslationKey, string> = {
 const de: Record<TranslationKey, string> = {
   'brand.tagline': 'Lernen. Vorbereiten. Weitergehen.',
   'nav.home': 'Startseite', 'nav.about': 'Über uns', 'nav.services': 'Leistungen',
-  'nav.contact': 'Kontakt', 'nav.apply': 'Voranmeldung',
+  'nav.contact': 'Kontakt', 'nav.apply': 'Anmelden',
   'header.eyebrow': 'Begleitung auf jedem Schritt', 'header.openMenu': 'Menü öffnen',
   'header.closeMenu': 'Menü schließen', 'header.navigation': 'Hauptnavigation',
   'header.language': 'Sprache auswählen',
@@ -479,7 +479,7 @@ const de: Record<TranslationKey, string> = {
 const ar: Record<TranslationKey, string> = {
   'brand.tagline': 'تعلّم. استعدّ. تقدّم.',
   'nav.home': 'الرئيسية', 'nav.about': 'من نحن', 'nav.services': 'خدماتنا',
-  'nav.contact': 'اتصل بنا', 'nav.apply': 'التسجيل المبدئي',
+  'nav.contact': 'اتصل بنا', 'nav.apply': 'تسجيل الدخول',
   'header.eyebrow': 'مرافقة في كل خطوة', 'header.openMenu': 'فتح القائمة',
   'header.closeMenu': 'إغلاق القائمة', 'header.navigation': 'القائمة الرئيسية',
   'header.language': 'اختر اللغة',

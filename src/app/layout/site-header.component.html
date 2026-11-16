@@ -1,21 +1,29 @@
-<header class="site-header" [attr.dir]="direction" [attr.lang]="language">
+<header
+  class="site-header"
+  [class.is-auth]="isLoggedIn"
+  [attr.dir]="direction"
+  [attr.lang]="language"
+  [attr.data-role]="role"
+>
   <div class="header-frame">
     <div class="header-brand">
-      <a class="brand-lockup" routerLink="/" [attr.aria-label]="'ATHIR CONNECT'" (click)="closeMenu()">
+      <a class="brand-lockup" [routerLink]="homePath" aria-label="ATHIR CONNECT" (click)="closeMenu()">
         <span class="brand-mark" aria-hidden="true">
           <img src="assets/logo.jpg" alt="" class="brand-logo-img">
         </span>
         <span class="brand-type">
           <span class="brand-name">ATHIR <b>CONNECT</b></span>
-          <span class="brand-tagline">{{ copy['brand.tagline'] }}</span>
+          <span class="brand-tagline">{{ isLoggedIn ? spaceLabel : copy['brand.tagline'] }}</span>
         </span>
       </a>
     </div>
 
-    <p class="header-eyebrow">
-      <span class="eyebrow-rule" aria-hidden="true"></span>
-      {{ copy['header.eyebrow'] }}
-    </p>
+    @if (!isLoggedIn) {
+      <p class="header-eyebrow">
+        <span class="eyebrow-rule" aria-hidden="true"></span>
+        {{ copy['header.eyebrow'] }}
+      </p>
+    }
 
     <button
       #menuToggle
@@ -43,10 +51,15 @@
           <a
             class="nav-link"
             [routerLink]="item.path"
-            [class.is-active]="isActive(item.path)"
-            [attr.aria-current]="isActive(item.path) ? 'page' : null"
+            [class.is-active]="isActive(item)"
+            [attr.aria-current]="isActive(item) ? 'page' : null"
             (click)="closeMenu()"
-          >{{ copy[item.key] }}</a>
+          >
+            @if (item.icon) {
+              <svg class="nav-icon" viewBox="0 0 20 20" aria-hidden="true"><path [attr.d]="item.icon"></path></svg>
+            }
+            <span>{{ t(item.key) }}</span>
+          </a>
         }
       </div>
 
@@ -67,12 +80,64 @@
           </svg>
         </label>
 
-        <a class="apply-link" routerLink="/pre-registration" (click)="closeMenu()">
-          <span>{{ copy['nav.apply'] }}</span>
-          <svg viewBox="0 0 20 20" aria-hidden="true">
-            <path d="M4 10h11M10 4l6 6-6 6"></path>
-          </svg>
-        </a>
+        @if (user; as u) {
+          @if (cta; as action) {
+            <a class="apply-link cta-link" [routerLink]="action.path" (click)="closeMenu()">
+              @if (role === 'manager') {
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"></path></svg>
+              } @else {
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h6A1.5 1.5 0 0 1 12 6.5v7a1.5 1.5 0 0 1-1.5 1.5h-6A1.5 1.5 0 0 1 3 13.5v-7ZM12 8.5l5-2.5v8l-5-2.5"></path></svg>
+              }
+              <span>{{ t(action.key) }}</span>
+            </a>
+          }
+
+          <div class="user-menu">
+            <button
+              #userToggle
+              class="user-toggle"
+              type="button"
+              aria-haspopup="menu"
+              [attr.aria-expanded]="userMenuOpen"
+              [attr.aria-label]="t('app.userMenu')"
+              (click)="toggleUserMenu()"
+            >
+              <span class="user-avatar" aria-hidden="true">
+                {{ u.avatar }}
+                <span class="status-dot"></span>
+              </span>
+              <span class="user-meta">
+                <span class="user-name">{{ u.name }}</span>
+                <span class="user-role">{{ t('app.role.' + u.role) }}</span>
+              </span>
+              <svg class="user-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3"></path></svg>
+            </button>
+
+            @if (userMenuOpen) {
+              <div class="user-dropdown" role="menu">
+                <div class="user-dropdown-head">
+                  <span class="user-avatar large" aria-hidden="true">{{ u.avatar }}</span>
+                  <span class="user-meta">
+                    <span class="user-name">{{ u.name }}</span>
+                    <span class="user-email">{{ u.email }}</span>
+                    <span class="role-badge" [attr.data-role]="u.role">{{ t('app.role.' + u.role) }}</span>
+                  </span>
+                </div>
+                <a class="dropdown-item" role="menuitem" routerLink="/dashboard" (click)="closeMenu()">
+                  {{ t('app.dashboard') }}
+                </a>
+                <a class="dropdown-item" role="menuitem" routerLink="/" (click)="closeMenu()">
+                  {{ t('app.backSite') }}
+                </a>
+                <button class="dropdown-item danger" type="button" role="menuitem" (click)="logout()">
+                  {{ t('app.logout') }}
+                </button>
+              </div>
+            }
+          </div>
+        } @else {
+          <a class="login-link" routerLink="/login" (click)="closeMenu()">{{ t('app.login') }}</a>
+        }
       </div>
     </nav>
   </div>
