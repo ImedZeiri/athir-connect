@@ -1,6 +1,9 @@
 <header
   class="site-header"
   [class.is-auth]="isLoggedIn"
+  [class.is-scrolled]="isScrolled"
+  [class.is-transparent]="isTransparent"
+  [class.is-menu-open]="menuOpen"
   [attr.dir]="direction"
   [attr.lang]="language"
   [attr.data-role]="role"
@@ -63,21 +66,62 @@
       </div>
 
       <div class="nav-utilities">
-        <label class="language-picker">
-          <span class="visually-hidden">{{ t('header.language') }}</span>
-          <svg viewBox="0 0 20 20" aria-hidden="true">
-            <circle cx="10" cy="10" r="7.1"></circle>
-            <path d="M2.9 10h14.2M10 2.9c1.9 2 2.8 4.4 2.8 7.1s-.9 5.1-2.8 7.1C8.1 15.1 7.2 12.7 7.2 10s.9-5.1 2.8-7.1Z"></path>
-          </svg>
-          <select [value]="language" (change)="selectLanguage($event)">
-            @for (option of languages; track option.code) {
-              <option [value]="option.code">{{ option.nativeName }}</option>
-            }
-          </select>
-          <svg class="select-chevron" viewBox="0 0 12 12" aria-hidden="true">
-            <path d="m3 4.5 3 3 3-3"></path>
-          </svg>
-        </label>
+        <div
+          class="language-picker"
+          [class.is-open]="languageMenuOpen"
+          (focusout)="onLanguageFocusOut($event)"
+        >
+          <button
+            #languageToggle
+            class="language-toggle"
+            type="button"
+            aria-haspopup="menu"
+            [attr.aria-expanded]="languageMenuOpen"
+            [attr.aria-controls]="languageMenuOpen ? 'language-menu' : null"
+            [attr.aria-label]="t('header.language') + ': ' + selectedLanguageLabel"
+            (click)="toggleLanguageMenu()"
+            (keydown)="onLanguageToggleKeydown($event)"
+          >
+            <svg class="language-globe" viewBox="0 0 20 20" aria-hidden="true">
+              <circle cx="10" cy="10" r="7.1"></circle>
+              <path d="M2.9 10h14.2M10 2.9c1.9 2 2.8 4.4 2.8 7.1s-.9 5.1-2.8 7.1C8.1 15.1 7.2 12.7 7.2 10s.9-5.1 2.8-7.1Z"></path>
+            </svg>
+            <span class="language-current">{{ selectedLanguageLabel }}</span>
+            <svg class="language-chevron" viewBox="0 0 12 12" aria-hidden="true">
+              <path d="m3 4.5 3 3 3-3"></path>
+            </svg>
+          </button>
+          @if (languageMenuOpen) {
+            <div
+              #languageMenu
+              class="language-menu"
+              id="language-menu"
+              role="menu"
+              [attr.aria-label]="t('header.language')"
+              (keydown)="handleLanguageMenuKeydown($event)"
+            >
+              @for (option of languages; track option.code) {
+                <button
+                  class="language-option"
+                  type="button"
+                  role="menuitemradio"
+                  [attr.aria-checked]="languageCode === option.code"
+                  [attr.tabindex]="languageCode === option.code ? 0 : -1"
+                  [class.is-selected]="languageCode === option.code"
+                  (click)="selectLanguage(option.code)"
+                >
+                  <span>{{ option.nativeName }}</span>
+                  <span class="language-option-code">{{ option.code.toUpperCase() }}</span>
+                  @if (languageCode === option.code) {
+                    <svg class="language-option-check" viewBox="0 0 16 16" aria-hidden="true">
+                      <path d="m3 8 3.2 3.2L13 4.5"></path>
+                    </svg>
+                  }
+                </button>
+              }
+            </div>
+          }
+        </div>
 
         @if (user; as u) {
           @if (cta; as action) {

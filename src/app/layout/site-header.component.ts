@@ -132,6 +132,7 @@ const FALLBACK_LABELS: Record<string, Dict> = {
     'app.join.error.not_found': 'Réunion introuvable. Vérifiez l\'identifiant.',
     'app.join.error.wrong_password': 'Mot de passe incorrect.',
     'app.join.error.ended': 'Cette réunion est terminée.',
+    'app.join.error.failed': 'Une erreur est survenue pendant la connexion. Réessayez.',
     'app.create.title': 'Créer une réunion',
     'app.create.subtitle': 'Donnez un titre : un identifiant et un mot de passe seront générés.',
     'app.create.name': 'Titre de la réunion',
@@ -237,6 +238,7 @@ const FALLBACK_LABELS: Record<string, Dict> = {
     'app.join.error.not_found': 'Meeting not found. Check the ID.',
     'app.join.error.wrong_password': 'Incorrect password.',
     'app.join.error.ended': 'This meeting has ended.',
+    'app.join.error.failed': 'An error occurred while joining. Please try again.',
     'app.create.title': 'Create a meeting',
     'app.create.subtitle': 'Enter a title: an ID and a password will be generated.',
     'app.create.name': 'Meeting title',
@@ -342,6 +344,7 @@ const FALLBACK_LABELS: Record<string, Dict> = {
     'app.join.error.not_found': 'Meeting nicht gefunden. Prüfen Sie die ID.',
     'app.join.error.wrong_password': 'Falsches Passwort.',
     'app.join.error.ended': 'Dieses Meeting ist beendet.',
+    'app.join.error.failed': 'Beim Beitritt ist ein Fehler aufgetreten. Bitte erneut versuchen.',
     'app.create.title': 'Meeting erstellen',
     'app.create.subtitle': 'Titel eingeben: ID und Passwort werden generiert.',
     'app.create.name': 'Meeting-Titel',
@@ -447,6 +450,7 @@ const FALLBACK_LABELS: Record<string, Dict> = {
     'app.join.error.not_found': 'الاجتماع غير موجود. تحقق من المعرف.',
     'app.join.error.wrong_password': 'كلمة المرور غير صحيحة.',
     'app.join.error.ended': 'انتهى هذا الاجتماع.',
+    'app.join.error.failed': 'حدث خطأ أثناء الانضمام. حاول مرة أخرى.',
     'app.create.title': 'إنشاء اجتماع',
     'app.create.subtitle': 'أدخل عنوانًا: سيتم إنشاء معرف وكلمة مرور.',
     'app.create.name': 'عنوان الاجتماع',
@@ -570,6 +574,8 @@ export class SiteHeaderComponent implements OnDestroy {
   @Output() readonly joinRequested = new EventEmitter<JoinMeetingRequest>();
   @Output() readonly createRequested = new EventEmitter<CreateMeetingRequest>();
   @ViewChild('menuToggle') private menuToggle?: ElementRef<HTMLButtonElement>;
+  @ViewChild('languageToggle') private languageToggle?: ElementRef<HTMLButtonElement>;
+  @ViewChild('languageMenu') private languageMenu?: ElementRef<HTMLElement>;
   @ViewChild('userToggle') private userToggle?: ElementRef<HTMLButtonElement>;
   @ViewChild('joinMeetingIdInput') private joinMeetingIdInput?: ElementRef<HTMLInputElement>;
   @ViewChild('createTitleInput') private createTitleInput?: ElementRef<HTMLInputElement>;
@@ -587,12 +593,18 @@ export class SiteHeaderComponent implements OnDestroy {
     return this.isLoggedIn;
   }
 
+  @HostBinding('class.is-scrolled') get hostScrolled(): boolean {
+    return this.isScrolled;
+  }
+
   @HostBinding('class.create-menu-open') get createMenuLayer(): boolean {
     return this.createMenuOpen;
   }
 
   menuOpen = false;
   userMenuOpen = false;
+  languageMenuOpen = false;
+  isScrolled = typeof window !== 'undefined' && window.scrollY > 80;
 
   /** État de la modale "Rejoindre la réunion" */
   joinModalOpen = false;
@@ -629,6 +641,7 @@ export class SiteHeaderComponent implements OnDestroy {
 
   private readonly navigationSubscription: Subscription;
   private copyFeedbackTimer?: ReturnType<typeof setTimeout>;
+  private languageFocusTimer?: ReturnType<typeof setTimeout>;
   private createFocusTimer?: ReturnType<typeof setTimeout>;
   private joinFocusTimer?: ReturnType<typeof setTimeout>;
 
@@ -649,6 +662,7 @@ export class SiteHeaderComponent implements OnDestroy {
         this.currentUrl = event.urlAfterRedirects;
         this.menuOpen = false;
         this.userMenuOpen = false;
+        this.closeLanguageMenu();
         this.closeJoinModal();
         this.closeCreateMenu();
         this.openJoinFromInviteLink(event.urlAfterRedirects);
@@ -681,6 +695,15 @@ export class SiteHeaderComponent implements OnDestroy {
     return this.language.toLowerCase().split('-')[0] === 'ar' ? 'rtl' : 'ltr';
   }
 
+  get languageCode(): string {
+    const code = this.language.toLowerCase().split('-')[0];
+    return this.languages.some((option) => option.code === code) ? code : 'fr';
+  }
+
+  get selectedLanguageLabel(): string {
+    return this.languages.find((option) => option.code === this.languageCode)?.nativeName ?? this.languages[0].nativeName;
+  }
+
   get spaceLabel(): string {
     const role = this.role;
     return role ? this.t(`app.space.${role}`) : '';
@@ -688,6 +711,11 @@ export class SiteHeaderComponent implements OnDestroy {
 
   get homePath(): string {
     return this.isLoggedIn ? '/dashboard' : '/';
+  }
+
+  /** Affiche la version transparente uniquement au sommet de la page d'accueil publique. */
+  get isTransparent(): boolean {
+    return !this.isLoggedIn && this.isActive(PUBLIC_LINKS[0]) && !this.isScrolled && !this.menuOpen;
   }
 
   /** Le CTA "Rejoindre" doit ouvrir la modale pour les étudiants/enseignants */
@@ -782,18 +810,91 @@ export class SiteHeaderComponent implements OnDestroy {
     return url === item.path || url.startsWith(`${item.path}/`);
   }
 
+  @HostListener('window:scroll')
+  handleWindowScroll(): void {
+    if (typeof window !== 'undefined') {
+      this.isScrolled = window.scrollY > 80;
+    }
+  }
+
   toggleMenu(): void {
     this.menuOpen = !this.menuOpen;
+    this.closeLanguageMenu();
     if (this.menuOpen) this.userMenuOpen = false;
   }
 
   closeMenu(restoreFocus = false): void {
     this.menuOpen = false;
     this.userMenuOpen = false;
+    this.closeLanguageMenu();
     if (restoreFocus) this.menuToggle?.nativeElement.focus();
   }
 
+  toggleLanguageMenu(): void {
+    if (this.languageMenuOpen) {
+      this.closeLanguageMenu();
+      return;
+    }
+    this.languageMenuOpen = true;
+    this.userMenuOpen = false;
+    this.focusSelectedLanguageOption();
+  }
+
+  closeLanguageMenu(restoreFocus = false): void {
+    const wasOpen = this.languageMenuOpen;
+    this.languageMenuOpen = false;
+    if (this.languageFocusTimer) {
+      clearTimeout(this.languageFocusTimer);
+      this.languageFocusTimer = undefined;
+    }
+    if (wasOpen && restoreFocus) this.languageToggle?.nativeElement.focus();
+  }
+
+  onLanguageToggleKeydown(event: KeyboardEvent): void {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    event.preventDefault();
+    if (!this.languageMenuOpen) {
+      this.languageMenuOpen = true;
+      this.userMenuOpen = false;
+    }
+    this.focusSelectedLanguageOption();
+  }
+
+  handleLanguageMenuKeydown(event: KeyboardEvent): void {
+    const menu = event.currentTarget as HTMLElement;
+    const options = Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'));
+    if (!options.length) return;
+
+    const activeIndex = options.indexOf(document.activeElement as HTMLButtonElement);
+    let nextIndex = activeIndex < 0 ? 0 : activeIndex;
+    if (event.key === 'ArrowDown') nextIndex = (nextIndex + 1) % options.length;
+    else if (event.key === 'ArrowUp') nextIndex = (nextIndex - 1 + options.length) % options.length;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = options.length - 1;
+    else return;
+
+    event.preventDefault();
+    options[nextIndex].focus();
+  }
+
+  onLanguageFocusOut(event: FocusEvent): void {
+    const nextTarget = event.relatedTarget as Node | null;
+    const picker = this.host.nativeElement.querySelector('.language-picker');
+    if (!picker || !nextTarget || !picker.contains(nextTarget)) this.closeLanguageMenu();
+  }
+
+  private focusSelectedLanguageOption(): void {
+    if (this.languageFocusTimer) clearTimeout(this.languageFocusTimer);
+    this.languageFocusTimer = setTimeout(() => {
+      this.languageMenu?.nativeElement
+        .querySelector<HTMLButtonElement>('[aria-checked="true"]')
+        ?.focus();
+      this.languageFocusTimer = undefined;
+    });
+  }
+
   toggleUserMenu(): void {
+    this.closeLanguageMenu();
     this.userMenuOpen = !this.userMenuOpen;
   }
 
@@ -815,6 +916,11 @@ export class SiteHeaderComponent implements OnDestroy {
       this.closeJoinModal(true);
       return;
     }
+    if (this.languageMenuOpen) {
+      event.preventDefault();
+      this.closeLanguageMenu(true);
+      return;
+    }
     if (this.userMenuOpen) {
       event.preventDefault();
       this.closeUserMenu(true);
@@ -828,6 +934,15 @@ export class SiteHeaderComponent implements OnDestroy {
   onDocumentClick(event: MouseEvent): void {
     const target = event.target as Node | null;
     const host = this.host.nativeElement as HTMLElement;
+
+    if (this.menuOpen && target && !host.contains(target)) {
+      this.closeMenu();
+    }
+
+    if (this.languageMenuOpen) {
+      const picker = host.querySelector('.language-picker');
+      if (picker && target && !picker.contains(target)) this.closeLanguageMenu();
+    }
 
     if (this.userMenuOpen) {
       const menu = host.querySelector('.user-menu');
@@ -867,11 +982,10 @@ export class SiteHeaderComponent implements OnDestroy {
     }
   }
 
-  selectLanguage(event: Event): void {
-    const select = event.target as HTMLSelectElement;
-    if (this.languages.some((option) => option.code === select.value)) {
-      this.languageChange.emit(select.value);
-    }
+  selectLanguage(code: string): void {
+    if (!this.languages.some((option) => option.code === code)) return;
+    this.languageChange.emit(code);
+    this.closeLanguageMenu(true);
   }
 
   openLogin(): void {
@@ -907,7 +1021,6 @@ export class SiteHeaderComponent implements OnDestroy {
     this.joinPassword = '';
     this.joinSubmitted = false;
     this.joinError = null;
-    this.joinPending = false;
     this.focusJoinContent();
   }
 
@@ -922,7 +1035,6 @@ export class SiteHeaderComponent implements OnDestroy {
     this.joinPassword = '';
     this.joinSubmitted = false;
     this.joinError = null;
-    this.joinPending = false;
     if (wasOpen && restoreFocus) this.ctaButton?.nativeElement.focus();
   }
 
@@ -960,6 +1072,8 @@ export class SiteHeaderComponent implements OnDestroy {
       this.joinRequested.emit({ meetingId: id, password: this.joinPassword });
       this.closeJoinModal();
       void this.router.navigateByUrl('/dashboard/meetings');
+    } catch {
+      this.joinError = this.t('app.join.error.failed');
     } finally {
       this.joinPending = false;
     }
@@ -983,18 +1097,17 @@ export class SiteHeaderComponent implements OnDestroy {
     this.copiedField = null;
     this.copyError = null;
     this.createError = null;
-    if (!this.createdMeeting) this.resetCreateDraft();
+    if (!this.createdMeeting && !this.createPending) this.resetCreateDraft();
     this.focusCreateContent();
   }
 
   closeCreateMenu(restoreFocus = false): void {
     const wasOpen = this.createMenuOpen;
     this.createMenuOpen = false;
-    this.createPending = false;
     this.copiedField = null;
     this.copyError = null;
     this.showPassword = false;
-    if (!this.createdMeeting) this.resetCreateDraft();
+    if (!this.createdMeeting && !this.createPending) this.resetCreateDraft();
     if (wasOpen && restoreFocus) this.ctaButton?.nativeElement.focus();
   }
 
@@ -1279,6 +1392,7 @@ export class SiteHeaderComponent implements OnDestroy {
   ngOnDestroy(): void {
     this.navigationSubscription.unsubscribe();
     if (this.copyFeedbackTimer) clearTimeout(this.copyFeedbackTimer);
+    if (this.languageFocusTimer) clearTimeout(this.languageFocusTimer);
     if (this.createFocusTimer) clearTimeout(this.createFocusTimer);
     if (this.joinFocusTimer) clearTimeout(this.joinFocusTimer);
   }
