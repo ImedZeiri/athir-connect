@@ -14,10 +14,11 @@ export interface AuthUser {
 
 const FAKE_USERS: AuthUser[] = [
   { id: 1, name: 'Amira Bensalem',  email: 'amira@athir.tn',   password: 'student123', role: 'student', avatar: 'AB' },
+  { id: 6, name: 'Imed Zairi',  email: 'imed@athir.tn',   password: 'student123', role: 'student', avatar: 'AB' },
   { id: 2, name: 'Karim Trabelsi',  email: 'karim@athir.tn',   password: 'student123', role: 'student', avatar: 'KT' },
   { id: 3, name: 'Sonia Mansouri',  email: 'sonia@athir.tn',   password: 'teacher123', role: 'teacher', avatar: 'SM' },
   { id: 4, name: 'Yassine Hamdi',   email: 'yassine@athir.tn', password: 'teacher123', role: 'teacher', avatar: 'YH' },
-  { id: 5, name: 'Nadia Chaabane',  email: 'nadia@athir.tn',   password: 'manager123', role: 'manager', avatar: 'NC' },
+  { id: 5, name: 'Ibtihel Hmidi',  email: 'ibtihel@athir.tn',   password: 'manager123', role: 'manager', avatar: 'IH' },
 ];
 
 const STORAGE_KEY = 'athir_user';
@@ -43,7 +44,7 @@ export class AuthService {
   logout(): void {
     this._user.set(null);
     sessionStorage.removeItem(STORAGE_KEY);
-    this.router.navigate(['/login']);
+    this.router.navigate(['/']);
   }
 
   private loadFromStorage(): AuthUser | null {

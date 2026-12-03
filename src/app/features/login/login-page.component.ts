@@ -491,7 +491,7 @@ export class LoginPageComponent {
       const ok = this.auth.login(this.email, this.password);
       this.loading.set(false);
       if (ok) {
-        this.router.navigate(['/dashboard']);
+        if (this.modal) { this.dismissed.emit(); } else { this.router.navigate(['/dashboard']); }
       } else {
         this.error.set(true);
       }

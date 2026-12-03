@@ -4,70 +4,103 @@ import { authGuard } from './core/guards/auth.guard';
 export const routes: Routes = [
   {
     path: '',
-    loadComponent: () => import('./features/home/home-page.component').then((module) => module.HomePageComponent),
+    loadComponent: () => import('./features/home/home-page.component').then((m) => m.HomePageComponent),
     data: { titleKey: 'seo.homeTitle', descriptionKey: 'seo.homeDescription' }
   },
   {
     path: 'about',
-    loadComponent: () => import('./features/about/about-page.component').then((module) => module.AboutPageComponent),
+    loadComponent: () => import('./features/about/about-page.component').then((m) => m.AboutPageComponent),
     data: { titleKey: 'seo.aboutTitle' }
   },
   {
     path: 'services',
-    loadComponent: () => import('./features/services/services-page.component').then((module) => module.ServicesPageComponent),
+    loadComponent: () => import('./features/services/services-page.component').then((m) => m.ServicesPageComponent),
     data: { titleKey: 'seo.servicesTitle' }
   },
   {
     path: 'services/language-training',
-    loadComponent: () => import('./features/language-training/language-training-page.component')
-      .then((module) => module.LanguageTrainingPageComponent),
-    data: { titleKey: 'service.languageTraining.title', descriptionKey: 'service.languageTraining.short' }
+    loadComponent: () => import('./features/language-training/language-training-page.component').then((m) => m.LanguageTrainingPageComponent),
+    data: { titleKey: 'service.languageTraining.title' }
   },
   {
     path: 'services/exam-preparation',
-    loadComponent: () => import('./features/exam-preparation/exam-preparation-page.component')
-      .then((module) => module.ExamPreparationPageComponent),
-    data: { titleKey: 'service.examPreparation.title', descriptionKey: 'service.examPreparation.short' }
+    loadComponent: () => import('./features/exam-preparation/exam-preparation-page.component').then((m) => m.ExamPreparationPageComponent),
+    data: { titleKey: 'service.examPreparation.title' }
   },
   {
     path: 'services/student-visa',
-    loadComponent: () => import('./features/student-visa/student-visa-page.component')
-      .then((module) => module.StudentVisaPageComponent),
-    data: { titleKey: 'service.studentVisa.title', descriptionKey: 'service.studentVisa.short' }
+    loadComponent: () => import('./features/student-visa/student-visa-page.component').then((m) => m.StudentVisaPageComponent),
+    data: { titleKey: 'service.studentVisa.title' }
   },
   {
     path: 'services/university-admissions',
-    loadComponent: () => import('./features/university-admissions/university-admissions-page.component')
-      .then((module) => module.UniversityAdmissionsPageComponent),
-    data: { titleKey: 'service.universityAdmissions.title', descriptionKey: 'service.universityAdmissions.short' }
+    loadComponent: () => import('./features/university-admissions/university-admissions-page.component').then((m) => m.UniversityAdmissionsPageComponent),
+    data: { titleKey: 'service.universityAdmissions.title' }
   },
   {
     path: 'services/diploma-equivalence',
-    loadComponent: () => import('./features/diploma-equivalence/diploma-equivalence-page.component')
-      .then((module) => module.DiplomaEquivalencePageComponent),
-    data: { titleKey: 'service.diplomaEquivalence.title', descriptionKey: 'service.diplomaEquivalence.short' }
+    loadComponent: () => import('./features/diploma-equivalence/diploma-equivalence-page.component').then((m) => m.DiplomaEquivalencePageComponent),
+    data: { titleKey: 'service.diplomaEquivalence.title' }
   },
   {
     path: 'services/immigration',
-    loadComponent: () => import('./features/immigration/immigration-page.component')
-      .then((module) => module.ImmigrationPageComponent),
-    data: { titleKey: 'service.immigration.title', descriptionKey: 'service.immigration.short' }
+    loadComponent: () => import('./features/immigration/immigration-page.component').then((m) => m.ImmigrationPageComponent),
+    data: { titleKey: 'service.immigration.title' }
   },
   {
     path: 'contact',
-    loadComponent: () => import('./features/contact/contact-page.component').then((module) => module.ContactPageComponent),
+    loadComponent: () => import('./features/contact/contact-page.component').then((m) => m.ContactPageComponent),
     data: { titleKey: 'seo.contactTitle' }
   },
   {
+    path: 'login',
+    loadComponent: () => import('./features/login/login-page.component').then((m) => m.LoginPageComponent),
+    data: { titleKey: 'app.login' }
+  },
+  {
     path: 'dashboard',
-    loadComponent: () => import('./features/dashboard/dashboard-page.component').then(m => m.DashboardPageComponent),
     canActivate: [authGuard],
-    data: { titleKey: 'Dashboard' }
+    children: [
+      {
+        path: '',
+        loadComponent: () => import('./features/dashboard/dashboard-page.component').then((m) => m.DashboardPageComponent),
+        data: { titleKey: 'app.dashboard' }
+      },
+      {
+        path: 'meetings',
+        loadComponent: () => import('./features/dashboard/meetings.component').then((m) => m.MeetingsComponent),
+        data: { titleKey: 'app.meetings' }
+      },
+      {
+        path: 'recordings',
+        loadComponent: () => import('./features/dashboard/recordings.component').then((m) => m.RecordingsComponent),
+        data: { titleKey: 'app.recordings' }
+      },
+      {
+        path: 'chat',
+        loadComponent: () => import('./features/dashboard/chat.component').then((m) => m.ChatComponent),
+        data: { titleKey: 'app.chat' }
+      },
+      {
+        path: 'payments',
+        loadComponent: () => import('./features/dashboard/payments.component').then((m) => m.PaymentsComponent),
+        data: { titleKey: 'app.payments' }
+      },
+      {
+        path: 'registrations',
+        loadComponent: () => import('./features/dashboard/registrations.component').then((m) => m.RegistrationsComponent),
+        data: { titleKey: 'app.registrations' }
+      },
+      {
+        path: 'accounts',
+        loadComponent: () => import('./features/dashboard/accounts.component').then((m) => m.AccountsComponent),
+        data: { titleKey: 'app.accounts' }
+      }
+    ]
   },
   {
     path: '**',
-    loadComponent: () => import('./features/not-found/not-found-page.component')
-      .then((module) => module.NotFoundPageComponent),
+    loadComponent: () => import('./features/not-found/not-found-page.component').then((m) => m.NotFoundPageComponent),
     data: { titleKey: 'seo.notFoundTitle' }
   }
 ];
