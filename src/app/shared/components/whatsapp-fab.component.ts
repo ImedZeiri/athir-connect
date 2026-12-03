@@ -8,6 +8,7 @@ import {
   signal,
 } from '@angular/core';
 import { I18nService } from '../../core/services/i18n.service';
+import { AuthService } from '../../core/services/auth.service';
 
 const WA_NUMBER = '21623815975';
 const WA_HR_NUMBER = '21623815975';
@@ -195,6 +196,7 @@ const HR_PATTERN = /(^|[^\p{L}])(rh|ressources humaines|recrutement|recruter|car
       </section>
 
       <!-- ── FAB ─────────────────────────────────────────────── -->
+      @if (!isLoggedIn) {
       <button
         class="fab"
         type="button"
@@ -217,6 +219,7 @@ const HR_PATTERN = /(^|[^\p{L}])(rh|ressources humaines|recrutement|recruter|car
           </svg>
         }
       </button>
+      }
     </div>
   `,
   styles: [`
@@ -671,6 +674,9 @@ const HR_PATTERN = /(^|[^\p{L}])(rh|ressources humaines|recrutement|recruter|car
 })
 export class WhatsappFabComponent {
   readonly i18n = inject(I18nService);
+  private readonly auth = inject(AuthService);
+
+  get isLoggedIn(): boolean { return this.auth.isLoggedIn(); }
   private readonly destroyRef = inject(DestroyRef);
 
   @ViewChild('scroller') private scroller?: ElementRef<HTMLElement>;

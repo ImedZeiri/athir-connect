@@ -77,11 +77,6 @@ export const routes: Routes = [
         data: { titleKey: 'app.recordings' }
       },
       {
-        path: 'chat',
-        loadComponent: () => import('./features/dashboard/chat.component').then((m) => m.ChatComponent),
-        data: { titleKey: 'app.chat' }
-      },
-      {
         path: 'payments',
         loadComponent: () => import('./features/dashboard/payments.component').then((m) => m.PaymentsComponent),
         data: { titleKey: 'app.payments' }

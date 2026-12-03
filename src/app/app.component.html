@@ -5,8 +5,27 @@
   [currentUrl]="currentUrl"
   (languageChange)="onLanguageChange($event)"
 />
-<main id="main-content" tabindex="-1">
-  <router-outlet />
-</main>
-<app-site-footer [copy]="footerCopy" [language]="i18n.language()" />
+<div class="app-layout">
+  <main id="main-content" tabindex="-1">
+    <router-outlet />
+  </main>
+  @if (auth.isLoggedIn()) {
+    <aside
+      class="chat-aside"
+      [class.is-collapsed]="!chatExpanded"
+      [class.is-wide]="chatExpanded && chatWide"
+      aria-label="Messagerie"
+    >
+      <app-chat
+        [expanded]="chatExpanded"
+        [wide]="chatWide"
+        [onToggle]="toggleChat"
+        [onToggleWide]="toggleChatWide"
+      />
+    </aside>
+  }
+</div>
+@if (!auth.isLoggedIn()) {
+  <app-site-footer [copy]="footerCopy" [language]="i18n.language()" />
+}
 <app-whatsapp-fab />

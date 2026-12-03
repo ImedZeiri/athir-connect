@@ -529,8 +529,7 @@ const PUBLIC_LINKS: HeaderLink[] = [
 const LEARNING_LINKS: HeaderLink[] = [
   { key: 'app.dashboard', path: '/dashboard', exact: true, icon: ICONS.dashboard },
   { key: 'app.meetings', path: '/dashboard/meetings', icon: ICONS.meetings },
-  { key: 'app.recordings', path: '/dashboard/recordings', icon: ICONS.recordings },
-  { key: 'app.chat', path: '/dashboard/chat', icon: ICONS.chat }
+  { key: 'app.recordings', path: '/dashboard/recordings', icon: ICONS.recordings }
 ];
 
 const ROLE_LINKS: Record<UserRole, HeaderLink[]> = {
