@@ -88,6 +88,7 @@
                 class="apply-link cta-link"
                 aria-haspopup="dialog"
                 [attr.aria-expanded]="joinModalOpen || createMenuOpen"
+                [attr.aria-controls]="joinModalOpen ? 'join-meeting-dialog' : (createMenuOpen ? 'create-meeting-dialog' : null)"
                 (click)="onCtaClick($event)"
               >
                 @if (role === 'manager') {
@@ -101,6 +102,7 @@
               @if (joinModalOpen) {
                 <div
                   class="join-dropdown"
+                  id="join-meeting-dialog"
                   role="dialog"
                   aria-modal="true"
                   aria-labelledby="join-modal-title"
@@ -123,14 +125,18 @@
                     <label class="join-field">
                       <span class="join-field-label">{{ t('app.join.id') }}</span>
                       <input
+                        #joinMeetingIdInput
+                        id="join-meeting-id"
                         type="text" name="meetingId" required autocomplete="off"
                         [placeholder]="t('app.join.idPlaceholder')"
                         [(ngModel)]="joinMeetingId"
                         [class.has-error]="joinSubmitted && !joinMeetingId.trim()"
+                        [attr.aria-invalid]="joinSubmitted && !joinMeetingId.trim() ? 'true' : null"
+                        [attr.aria-describedby]="joinSubmitted && !joinMeetingId.trim() ? 'join-id-error' : null"
                         [disabled]="joinPending"
                       />
                       @if (joinSubmitted && !joinMeetingId.trim()) {
-                        <span class="join-error">{{ t('app.join.required') }}</span>
+                        <span class="join-error" id="join-id-error">{{ t('app.join.required') }}</span>
                       }
                     </label>
 
@@ -141,10 +147,12 @@
                         [placeholder]="t('app.join.passwordPlaceholder')"
                         [(ngModel)]="joinPassword"
                         [class.has-error]="joinSubmitted && !joinPassword.trim()"
+                        [attr.aria-invalid]="joinSubmitted && !joinPassword.trim() ? 'true' : null"
+                        [attr.aria-describedby]="joinSubmitted && !joinPassword.trim() ? 'join-password-error' : null"
                         [disabled]="joinPending"
                       />
                       @if (joinSubmitted && !joinPassword.trim()) {
-                        <span class="join-error">{{ t('app.join.required') }}</span>
+                        <span class="join-error" id="join-password-error">{{ t('app.join.required') }}</span>
                       }
                     </label>
 
@@ -171,9 +179,12 @@
               @if (createMenuOpen) {
                   <div
                     class="join-dropdown create-menu"
+                    id="create-meeting-dialog"
                     role="dialog"
+                    aria-modal="true"
                     aria-labelledby="create-menu-title"
                     aria-describedby="create-menu-subtitle"
+                    (keydown)="trapFocus($event)"
                     (click)="$event.stopPropagation()"
                   >
                   <div class="join-dropdown-head">
@@ -451,6 +462,7 @@
               type="button"
               aria-haspopup="menu"
               [attr.aria-expanded]="userMenuOpen"
+              [attr.aria-controls]="userMenuOpen ? 'user-account-menu' : null"
               [attr.aria-label]="t('app.userMenu')"
               (click)="toggleUserMenu()"
             >
@@ -466,7 +478,7 @@
             </button>
 
             @if (userMenuOpen) {
-              <div class="user-dropdown" role="menu">
+              <div class="user-dropdown" id="user-account-menu" role="menu">
                 <div class="user-dropdown-head">
                   <span class="user-avatar large" aria-hidden="true">{{ u.avatar }}</span>
                   <span class="user-meta">

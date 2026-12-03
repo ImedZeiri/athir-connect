@@ -571,6 +571,7 @@ export class SiteHeaderComponent implements OnDestroy {
   @Output() readonly createRequested = new EventEmitter<CreateMeetingRequest>();
   @ViewChild('menuToggle') private menuToggle?: ElementRef<HTMLButtonElement>;
   @ViewChild('userToggle') private userToggle?: ElementRef<HTMLButtonElement>;
+  @ViewChild('joinMeetingIdInput') private joinMeetingIdInput?: ElementRef<HTMLInputElement>;
   @ViewChild('createTitleInput') private createTitleInput?: ElementRef<HTMLInputElement>;
   @ViewChild('createdMeetingSummary') private createdMeetingSummary?: ElementRef<HTMLElement>;
   @ViewChild('ctaButton') private ctaButton?: ElementRef<HTMLButtonElement>;
@@ -629,6 +630,7 @@ export class SiteHeaderComponent implements OnDestroy {
   private readonly navigationSubscription: Subscription;
   private copyFeedbackTimer?: ReturnType<typeof setTimeout>;
   private createFocusTimer?: ReturnType<typeof setTimeout>;
+  private joinFocusTimer?: ReturnType<typeof setTimeout>;
 
   constructor() {
     effect(() => {
@@ -906,10 +908,15 @@ export class SiteHeaderComponent implements OnDestroy {
     this.joinSubmitted = false;
     this.joinError = null;
     this.joinPending = false;
+    this.focusJoinContent();
   }
 
   closeJoinModal(restoreFocus = false): void {
     const wasOpen = this.joinModalOpen;
+    if (this.joinFocusTimer) {
+      clearTimeout(this.joinFocusTimer);
+      this.joinFocusTimer = undefined;
+    }
     this.joinModalOpen = false;
     this.joinMeetingId = '';
     this.joinPassword = '';
@@ -917,6 +924,14 @@ export class SiteHeaderComponent implements OnDestroy {
     this.joinError = null;
     this.joinPending = false;
     if (wasOpen && restoreFocus) this.ctaButton?.nativeElement.focus();
+  }
+
+  private focusJoinContent(): void {
+    if (this.joinFocusTimer) clearTimeout(this.joinFocusTimer);
+    this.joinFocusTimer = setTimeout(() => {
+      this.joinMeetingIdInput?.nativeElement.focus();
+      this.joinFocusTimer = undefined;
+    });
   }
 
   async submitJoin(): Promise<void> {
@@ -1265,5 +1280,6 @@ export class SiteHeaderComponent implements OnDestroy {
     this.navigationSubscription.unsubscribe();
     if (this.copyFeedbackTimer) clearTimeout(this.copyFeedbackTimer);
     if (this.createFocusTimer) clearTimeout(this.createFocusTimer);
+    if (this.joinFocusTimer) clearTimeout(this.joinFocusTimer);
   }
 }
