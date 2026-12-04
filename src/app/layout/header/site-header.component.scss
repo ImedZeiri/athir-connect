@@ -255,8 +255,8 @@ $bp-phone: 560px;
 
   /* Espace connecté : liseré de rôle en haut, fond blanc */
   &.is-auth {
-    --frame-h: 76px;
-    --mark: 50px;
+    --frame-h: 60px;
+    --mark: 38px;
     --hd-focus-light: rgb(59 130 246 / 55%);   // même anneau que le thème de la messagerie
     background: var(--surface, #fff);
     border-block-start: 3px solid var(--role);
@@ -278,12 +278,18 @@ $bp-phone: 560px;
     }
   }
 
+  &.is-auth.is-scrolled {
+    --frame-h: 52px;
+    --mark: 30px;
+  }
+
   @include below($bp-nav) {
     --frame-h: 76px;
     --frame-pad: 24px;
 
-    &.is-auth { --frame-h: 76px; }
+    &.is-auth { --frame-h: 60px; }
     &.is-scrolled { --frame-h: 62px; }
+    &.is-auth.is-scrolled { --frame-h: 52px; }
   }
 
   @include below($bp-phone) {
@@ -291,8 +297,9 @@ $bp-phone: 560px;
     --frame-pad: 16px;
     --mark: 46px;
 
-    &.is-auth { --frame-h: 70px; --mark: 46px; }
+    &.is-auth { --frame-h: 56px; --mark: 36px; }
     &.is-scrolled { --frame-h: 56px; --mark: 32px; }
+    &.is-auth.is-scrolled { --frame-h: 50px; --mark: 30px; }
   }
 
   /* Contrôles : on hérite la police (zéro spécificité) */
@@ -399,7 +406,8 @@ $bp-phone: 560px;
   }
 
   .is-auth & {
-    font-size: 14px;
+    font-size: 13px;
+    letter-spacing: 0.1em;
   }
 }
 
@@ -413,11 +421,11 @@ $bp-phone: 560px;
   /* Sous-titre = étiquette de rôle discrète : « Espace étudiant » */
   .is-auth & {
     width: fit-content;
-    padding: 1px 7px;
-    border-radius: 11px;
+    padding: 1px 6px;
+    border-radius: 9px;
     color: var(--role-ink);
     background: var(--role-soft);
-    font-size: 9px;
+    font-size: 8.5px;
     font-weight: 700;
     letter-spacing: 0.06em;
     text-transform: uppercase;
@@ -1504,14 +1512,14 @@ $bp-phone: 560px;
 
 /* Peau commune des champs de l'espace connecté (input, textarea, select). */
 @mixin au-input($hover: true) {
-  min-height: 40px;
+  min-height: 34px;
   border: 1px solid var(--au-border);
   border-radius: var(--au-radius);
   color: var(--header-ink);
   background-color: #fff;
   box-shadow: inset 0 1px 2px rgb(17 30 54 / 4%);
   caret-color: var(--role);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 500;
   transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
 
@@ -1541,24 +1549,82 @@ $bp-phone: 560px;
   --au-muted: #64748b;
   --au-danger: #dc2626;
   --au-danger-soft: #fef2f2;
-  --au-radius: 10px;
+  --au-radius: 8px;
+
+  /* Coque : liseré de rôle plus fin, ombre douce et nette, texte lissé */
+  border-block-start-width: 2px;
+  box-shadow: 0 1px 0 rgb(17 30 54 / 6%), 0 8px 22px -14px rgb(17 30 54 / 22%);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+
+  &.is-scrolled {
+    box-shadow: 0 8px 22px -12px rgb(15 30 61 / 35%);
+  }
+
+  /* ----- Panneaux : plus compacts, ombre en deux niveaux ----- */
+
+  .user-dropdown,
+  .join-dropdown {
+    padding: 6px;
+    border-color: var(--au-border);
+    border-radius: 12px;
+    box-shadow: 0 1px 2px rgb(17 30 54 / 6%), 0 18px 40px -14px rgb(17 30 54 / 30%);
+  }
+
+  .user-dropdown {
+    min-width: 236px;
+  }
+
+  .join-dropdown {
+    min-width: 280px;
+  }
+
+  .user-dropdown-head,
+  .join-dropdown-head {
+    gap: 10px;
+    margin-bottom: 4px;
+    padding: 10px;
+    border-radius: 8px;
+
+    .user-avatar.large {
+      width: 36px;
+      height: 36px;
+      font-size: 12px;
+    }
+  }
+
+  .role-badge {
+    padding: 1px 7px;
+    font-size: 9.5px;
+  }
+
+  .join-form {
+    gap: 10px;
+    padding: 0 2px;
+  }
+
+  .join-actions {
+    margin-top: 2px;
+    padding-top: 8px;
+  }
 
   /* ----- Liens : navigation en pilules ----- */
 
   .nav-links {
     gap: 2px;
-    padding: 3px;
-    border-radius: 12px;
+    padding: 2px;
+    border-radius: 10px;
     background: var(--hd-pill-bg);
     box-shadow: inset 0 0 0 1px var(--hd-pill-ring);
   }
 
   .nav-link {
     position: relative;
-    gap: 7px;
-    min-height: 38px;
-    padding-inline: 12px;
-    border-radius: 9px;
+    gap: 6px;
+    min-height: 32px;
+    padding-inline: 10px;
+    border-radius: 8px;
+    font-size: 11.5px;
 
     &:hover:not(.is-active) {
       background: var(--hd-pill-hover);
@@ -1585,9 +1651,9 @@ $bp-phone: 560px;
       /* Petit repère or sous l'onglet actif */
       &::after {
         position: absolute;
-        inset-block-end: 3px;
+        inset-block-end: 2px;
         inset-inline-start: 50%;
-        width: 14px;
+        width: 12px;
         height: 2px;
         border-radius: 2px;
         background: var(--hd-chip-icon);
@@ -1598,8 +1664,8 @@ $bp-phone: 560px;
   }
 
   .nav-icon {
-    width: 15px;
-    height: 15px;
+    width: 14px;
+    height: 14px;
     opacity: 0.75;
     transition: color 180ms ease, opacity 180ms ease;
   }
@@ -1611,23 +1677,33 @@ $bp-phone: 560px;
   /* ----- Liens : menu utilisateur ----- */
 
   .user-toggle {
-    border-radius: 12px;
+    min-height: 38px;
+    padding: 3px 8px 3px 3px;
+    border-radius: 10px;
 
     &:active {
       transform: scale(0.98);
     }
   }
 
+  .user-name {
+    font-size: 11px;
+  }
+
   .user-avatar {
+    width: 26px;
+    height: 26px;
+    font-size: 10px;
     box-shadow: 0 0 0 2px var(--hd-surface), 0 0 0 3px color-mix(in srgb, var(--role) 45%, transparent);
   }
 
   .dropdown-item {
     display: flex;
     align-items: center;
-    gap: 10px;
-    min-height: 40px;
-    padding: 9px 14px;
+    gap: 9px;
+    min-height: 34px;
+    padding: 7px 12px;
+    font-size: 11.5px;
 
     svg {
       @include icon(15px, 1.6);
@@ -1652,8 +1728,8 @@ $bp-phone: 560px;
   }
 
   .join-modal-close {
-    width: 36px;
-    height: 36px;
+    width: 30px;
+    height: 30px;
     border-radius: var(--au-radius);
 
     &:hover {
@@ -1669,10 +1745,11 @@ $bp-phone: 560px;
   /* ----- Select : sélecteur de langue ----- */
 
   .language-toggle {
-    gap: 8px;
-    min-width: 120px;
-    min-height: 38px;
-    padding: 0 10px 0 12px;
+    gap: 7px;
+    min-width: 104px;
+    min-height: 32px;
+    padding: 0 8px 0 10px;
+    font-size: 11.5px;
     border-radius: var(--au-radius);
     box-shadow: none;
   }
@@ -1683,18 +1760,18 @@ $bp-phone: 560px;
   }
 
   .language-menu {
-    min-width: 200px;
-    padding: 4px;
+    min-width: 176px;
+    padding: 3px;
     border-color: var(--au-border);
     border-radius: 12px;
     box-shadow: 0 18px 40px -14px rgb(17 30 54 / 30%), 0 2px 6px rgb(17 30 54 / 6%);
   }
 
   .language-option {
-    min-height: 38px;
-    padding: 7px 10px;
-    border-radius: 8px;
-    font-size: 12.5px;
+    min-height: 32px;
+    padding: 5px 9px;
+    border-radius: 6px;
+    font-size: 12px;
     font-weight: 550;
 
     &:hover,
@@ -1719,37 +1796,37 @@ $bp-phone: 560px;
 
   .recurrence-select {
     appearance: none;
-    padding-block: 7px;
-    padding-inline: 12px 34px;
+    padding-block: 5px;
+    padding-inline: 10px 30px;
     color-scheme: light;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
-    background-position: right 12px center;
-    background-size: 12px;
+    background-position: right 10px center;
+    background-size: 11px;
     font-weight: 600;
     @include au-input(false);
 
     &:dir(rtl) {
-      padding-inline: 12px 34px;
-      background-position: left 12px center;
+      padding-inline: 10px 30px;
+      background-position: left 10px center;
     }
   }
 
   /* ----- Inputs ----- */
 
   .join-field {
-    gap: 7px;
+    gap: 5px;
 
     .join-field-label,
     .cred-label {
       color: var(--au-muted);
-      font-size: 10.5px;
+      font-size: 10px;
       letter-spacing: 0.06em;
     }
 
     input,
     textarea {
-      padding: 10px 12px;
+      padding: 7px 10px;
       @include au-input;
 
       &::placeholder {
@@ -1768,20 +1845,20 @@ $bp-phone: 560px;
     }
 
     textarea {
-      min-height: 84px;
-      line-height: 1.5;
+      min-height: 68px;
+      line-height: 1.45;
     }
 
     .join-error {
       color: var(--au-danger);
-      font-size: 11.5px;
+      font-size: 11px;
       font-weight: 600;
     }
   }
 
   .toggle-check input[type="checkbox"] {
-    width: 16px;
-    height: 16px;
+    width: 15px;
+    height: 15px;
     border-radius: 4px;
   }
 
@@ -1807,11 +1884,11 @@ $bp-phone: 560px;
 
   /* Principal (or) : CTA du header + validations */
   .apply-link.cta-link {
-    min-height: 40px;
-    padding-inline: 14px;
+    min-height: 34px;
+    padding-inline: 12px;
     border-radius: var(--au-radius);
-    box-shadow: inset 0 1px 0 rgb(255 255 255 / 35%), 0 4px 12px rgb(17 30 54 / 16%);
-    font-size: 12px;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 35%), 0 3px 10px rgb(17 30 54 / 16%);
+    font-size: 11.5px;
     font-weight: 700;
     letter-spacing: 0;
 
@@ -1840,9 +1917,10 @@ $bp-phone: 560px;
 
     .join-submit,
     .create-submit {
-      gap: 8px;
-      min-height: 42px;
-      padding-inline: 18px;
+      gap: 7px;
+      min-height: 36px;
+      padding-inline: 14px;
+      font-size: 11.5px;
       border-radius: var(--au-radius);
       box-shadow: inset 0 1px 0 rgb(255 255 255 / 35%), 0 4px 12px rgb(17 30 54 / 14%);
       letter-spacing: 0.01em;
@@ -1862,8 +1940,9 @@ $bp-phone: 560px;
       flex: 0 0 auto;
       justify-content: center;
       width: auto;
-      min-height: 42px;
-      padding-inline: 16px;
+      min-height: 36px;
+      padding-inline: 12px;
+      font-size: 11.5px;
       border: 1px solid var(--au-border);
       border-radius: var(--au-radius);
       color: var(--au-muted);
@@ -1887,7 +1966,8 @@ $bp-phone: 560px;
   /* Doux : copier l'invitation / les identifiants */
   .invite-copy,
   .cred-row .cred-copy {
-    min-height: 40px;
+    min-height: 34px;
+    font-size: 11.5px;
     border: 1px solid color-mix(in srgb, var(--role) 40%, transparent);
     border-radius: var(--au-radius);
     color: var(--role-ink);
@@ -1905,7 +1985,7 @@ $bp-phone: 560px;
   }
 
   .cred-row .cred-copy {
-    padding-inline: 12px;
+    padding-inline: 10px;
     cursor: pointer;
   }
 
@@ -1928,11 +2008,11 @@ $bp-phone: 560px;
     }
 
     .nav-link {
-      gap: 14px;
-      min-height: 48px;
-      padding: 13px 14px;
-      border-radius: 12px;
-      font-size: 14px;
+      gap: 12px;
+      min-height: 44px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 13px;
 
       &.is-active {
         color: var(--role-ink);
@@ -1950,18 +2030,24 @@ $bp-phone: 560px;
     }
 
     .nav-icon {
-      width: 20px;
-      height: 20px;
+      width: 18px;
+      height: 18px;
       opacity: 1;
     }
 
     .language-toggle {
-      min-width: 126px;
-      min-height: 44px;
+      min-width: 118px;
+      min-height: 40px;
     }
 
     .apply-link.cta-link {
-      min-height: 44px;
+      min-height: 40px;
+    }
+
+    .join-actions .join-submit,
+    .join-actions .create-submit,
+    .join-actions .dropdown-item {
+      min-height: 40px;
     }
 
     .join-actions .dropdown-item {
