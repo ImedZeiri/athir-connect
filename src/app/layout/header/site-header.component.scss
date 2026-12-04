@@ -1,27 +1,40 @@
 /* ============================================================
-   SITE HEADER — version consolidée
+   SITE HEADER — version consolidée et corrigée
 
-   Le fichier d'origine empilait 5 « directions » de design qui se
-   surchargeaient (glass → flottant → éditorial → palette → CTA or).
-   Ici : UNE seule cascade, équivalente au rendu final.
+   Une seule cascade, équivalente au rendu final.
 
    Plan
-     1. Palette, mixins
+     1. Palette, typographie, mixins
      2. :host et coque .site-header (états : public / auth / scrolled)
      3. Marque, navigation, langue, login, CTA
      4. Menu utilisateur et panneaux déroulants
      5. Formulaires rejoindre / créer
      6. Responsive (≤1100 / ≤760 / ≤560)
      7. ESPACE CONNECTÉ (.is-auth) : select, liens, boutons raffinés
+
+   Corrections de cette version
+     - Police unique (--hd-font) pour TOUT le header, public et connecté,
+       y compris button / select / input / textarea / summary.
+     - Plus de « font: inherit » dans les mixins : il écrasait font-size
+       et font-weight posés avant lui.
+     - Échelle de tailles unique ($fs-ui / $fs-small / $fs-micro).
    ============================================================ */
 
-/* ---------- 1. Palette & mixins ---------- */
+/* ---------- 1. Palette, typographie & mixins ---------- */
 
 $navy: #111e36;
 $gold: #d6a100;
 $gold-light: #f5c842;
 $gold-deep: #a97800;
 $ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+/* Typographie : une seule pile, un seul jeu de tailles */
+$font-ui: var(--font-body, "DM Sans", "Trebuchet MS", system-ui, sans-serif);
+$font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+$fs-ui: 12px;      // liens, langue, boutons, champs
+$fs-small: 11px;   // libellés, aides, compteurs
+$fs-micro: 10px;   // badges, codes
 
 $bp-nav: 1100px;   // navigation repliée (menu burger)
 $bp-form: 760px;   // formulaire de création sur 1 colonne
@@ -141,10 +154,10 @@ $bp-phone: 560px;
   inset-block-start: calc(100% + 12px);
   inset-inline-end: 0;
   z-index: 30;
-  padding: 8px;
-  border-radius: 14px;
+  padding: 6px;
+  border-radius: 12px;
   background: var(--header-paper);
-  box-shadow: 0 24px 48px -12px rgb(15 30 61 / 28%), 0 2px 6px rgb(15 30 61 / 6%);
+  box-shadow: 0 1px 2px rgb(17 30 54 / 6%), 0 18px 40px -14px rgb(17 30 54 / 30%);
   animation: dropdown-pop 170ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
 }
 
@@ -158,20 +171,23 @@ $bp-phone: 560px;
   background: linear-gradient(135deg, var(--role-soft), transparent);
 }
 
-/* Champ de formulaire (input, textarea, select). */
+/* Champ de formulaire (input, textarea, select).
+   ⚠ Ne touche ni à font-size ni à font-weight : à inclure AVANT les tailles
+   propres à l'élément, ou à laisser la police héritée du header. */
 @mixin field($radius: 10px) {
-  border: 1.5px solid var(--header-line);
+  border: 1px solid var(--header-line);
   border-radius: $radius;
   color: var(--header-ink);
   background: #fafbfe;
-  font: inherit;
+  box-shadow: inset 0 1px 2px rgb(17 30 54 / 4%);
+  font-family: var(--hd-font);
   transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
 
   &:focus {
     outline: none;
     border-color: var(--role);
     background: #fff;
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--role) 15%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--role) 18%, transparent);
   }
 
   &:disabled {
@@ -183,6 +199,9 @@ $bp-phone: 560px;
 /* ---------- 2. :host et coque ---------- */
 
 :host {
+  /* Police unique du header : lue par la coque ET par tous les contrôles */
+  --hd-font: #{$font-ui};
+
   --header-ink: #{$navy};
   --header-muted: var(--ink-muted, #4a5878);
   --header-paper: var(--surface, #fffefa);
@@ -201,7 +220,7 @@ $bp-phone: 560px;
   z-index: 90;
   display: block;
   width: 100%;
-  font-family: var(--font-body, "DM Sans", "Trebuchet MS", sans-serif);
+  font-family: var(--hd-font);
 }
 
 :host(.create-menu-open) {
@@ -219,16 +238,20 @@ $bp-phone: 560px;
   @include tokens-light;
 
   /* Gabarits pilotés par variables (hauteur du cadre, taille du logo) */
-  --frame-h: 88px;
+  --frame-h: 80px;
   --frame-pad: max(24px, calc((100vw - 1200px) / 2));
-  --mark: 65px;
+  --mark: 58px;
 
   position: relative;
   width: 100%;
   color: var(--hd-text);
   background: var(--paper, #f7f8fc);
   border-block-end: 1px solid var(--line, #d4d9e8);
-  box-shadow: 0 2px 12px rgb(15 30 61 / 4%);
+  box-shadow: 0 1px 0 rgb(17 30 54 / 5%), 0 8px 22px -16px rgb(17 30 54 / 20%);
+  font-family: var(--hd-font);
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
   transition:
     color 260ms ease,
     background-color 360ms ease,
@@ -266,8 +289,8 @@ $bp-phone: 560px;
   /* Après scroll : marine, texte clair (public ET connecté) */
   &.is-scrolled {
     @include tokens-dark;
-    --frame-h: 64px;
-    --mark: 36px;
+    --frame-h: 62px;
+    --mark: 42px;
     border-block-start: 0;
     border-block-end-color: rgb(232 168 0 / 34%);
     background: $navy;
@@ -284,27 +307,33 @@ $bp-phone: 560px;
   }
 
   @include below($bp-nav) {
-    --frame-h: 76px;
+    --frame-h: 70px;
     --frame-pad: 24px;
 
     &.is-auth { --frame-h: 60px; }
-    &.is-scrolled { --frame-h: 62px; }
+    &.is-scrolled { --frame-h: 58px; }
     &.is-auth.is-scrolled { --frame-h: 52px; }
   }
 
   @include below($bp-phone) {
-    --frame-h: 70px;
+    --frame-h: 64px;
     --frame-pad: 16px;
-    --mark: 46px;
+    --mark: 48px;
 
     &.is-auth { --frame-h: 56px; --mark: 36px; }
-    &.is-scrolled { --frame-h: 56px; --mark: 32px; }
+    &.is-scrolled { --frame-h: 54px; --mark: 38px; }
     &.is-auth.is-scrolled { --frame-h: 50px; --mark: 30px; }
   }
 
-  /* Contrôles : on hérite la police (zéro spécificité) */
-  :where(button, select, input, textarea) {
-    font: inherit;
+  /* Contrôles : police unique du header, le reste est hérité propriété par
+     propriété (zéro spécificité). On évite « font: inherit », qui réinitialise
+     aussi les tailles/graisses déjà posées. */
+  :where(button, select, input, textarea, summary, optgroup) {
+    font-family: var(--hd-font);
+    font-size: inherit;
+    font-weight: inherit;
+    line-height: inherit;
+    letter-spacing: inherit;
   }
 
   /* Focus clavier unique ; les composants peuvent le préciser plus bas. */
@@ -389,7 +418,7 @@ $bp-phone: 560px;
 
 .brand-name {
   color: var(--hd-text);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
   letter-spacing: 0.12em;
   line-height: 1;
@@ -413,7 +442,7 @@ $bp-phone: 560px;
 
 .brand-tagline {
   color: var(--hd-text-soft);
-  font-size: 11px;
+  font-size: $fs-micro;
   font-style: normal;
   line-height: 1.15;
   transition: color 220ms ease;
@@ -444,7 +473,7 @@ $bp-phone: 560px;
   gap: 7px;
   margin: 0;
   color: var(--header-muted);
-  font-size: 11px;
+  font-size: $fs-small;
   letter-spacing: 0.04em;
   white-space: nowrap;
   transition: color 220ms ease;
@@ -490,14 +519,20 @@ $bp-phone: 560px;
   gap: 8px;
 }
 
-.nav-link {
+.nav-link,
+.login-link {
+  appearance: none;
+  position: relative;
   display: inline-flex;
   align-items: center;
-  min-height: 40px;
-  padding-inline: 11px;
-  border-radius: 9px;
+  min-height: 34px;
+  padding-inline: 10px;
+  border-radius: 8px;
   color: var(--hd-link);
-  font-size: 12px;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  font-size: $fs-ui;
   font-weight: 600;
   text-decoration: none;
   white-space: nowrap;
@@ -510,6 +545,24 @@ $bp-phone: 560px;
   &.is-active {
     color: var(--hd-link-active);
     background: var(--hd-active-bg);
+  }
+
+  /* Repère or sous le lien actif (public) */
+  &::after {
+    position: absolute;
+    inset-block-end: 3px;
+    inset-inline-start: 50%;
+    width: 0;
+    height: 2px;
+    border-radius: 2px;
+    background: $gold;
+    content: "";
+    transform: translateX(-50%);
+    transition: width 200ms ease;
+  }
+
+  &.is-active::after {
+    width: 14px;
   }
 }
 
@@ -530,16 +583,16 @@ $bp-phone: 560px;
   display: inline-flex;
   align-items: center;
   justify-content: space-between;
-  gap: 9px;
-  min-width: 138px;
-  min-height: 42px;
-  padding: 0 12px;
+  gap: 8px;
+  min-width: 112px;
+  min-height: 34px;
+  padding: 0 10px;
   border: 1px solid var(--hd-glass-border);
-  border-radius: 11px;
+  border-radius: 9px;
   color: var(--hd-text);
   background: var(--hd-glass);
   box-shadow: var(--hd-glass-shadow);
-  font-size: 12px;
+  font-size: $fs-ui;
   font-weight: 600;
   line-height: 1;
   cursor: pointer;
@@ -551,7 +604,7 @@ $bp-phone: 560px;
   }
 
   .language-globe {
-    @include icon(17px, 1.35);
+    @include icon(15px, 1.4);
     stroke: var(--hd-accent);
   }
 }
@@ -559,6 +612,7 @@ $bp-phone: 560px;
 .language-picker.is-open .language-toggle {
   border-color: var(--hd-glass-open-border);
   background: var(--hd-glass-open-bg);
+  box-shadow: 0 0 0 3px var(--hd-ring);
 }
 
 .language-current {
@@ -585,10 +639,10 @@ $bp-phone: 560px;
   inset-block-start: calc(100% + 8px);
   inset-inline-end: 0;
   z-index: 45;
-  min-width: 184px;
-  padding: 6px;
-  border-radius: 14px;
-  background: rgb(255 255 255 / 98%);
+  min-width: 168px;
+  padding: 4px;
+  border-radius: 12px;
+  background: #fff;   // opaque : plus de transparence sur le header marine
   box-shadow: 0 16px 34px rgb(15 30 61 / 16%), 0 2px 5px rgb(15 30 61 / 5%);
   animation: dropdown-pop 160ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
 }
@@ -598,13 +652,13 @@ $bp-phone: 560px;
   align-items: center;
   gap: 9px;
   width: 100%;
-  min-height: 40px;
-  padding: 8px 10px;
+  min-height: 34px;
+  padding: 6px 10px;
   border: 0;
-  border-radius: 9px;
+  border-radius: 8px;
   color: var(--header-ink);
   background: transparent;
-  font-size: 13px;
+  font-size: $fs-ui;
   font-weight: 500;
   line-height: 1.2;
   text-align: start;
@@ -627,7 +681,7 @@ $bp-phone: 560px;
 .language-option-code {
   margin-inline-start: auto;
   color: var(--header-muted);
-  font-size: 10px;
+  font-size: $fs-micro;
   font-weight: 700;
   letter-spacing: 0.06em;
 }
@@ -638,61 +692,40 @@ $bp-phone: 560px;
 
 /* ---------- 3d. Login et boutons d'action ---------- */
 
-.login-link {
-  appearance: none;
-  min-height: 40px;
-  padding: 8px 12px;
-  border: 0;
-  border-radius: 9px;
-  color: var(--hd-text);
-  background: none;
-  font-size: 13px;
-  font-weight: 700;
-  text-decoration: none;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: color 160ms ease, background-color 160ms ease;
-
-  &:hover {
-    background: var(--hd-hover-bg);
-  }
-}
-
 .apply-link {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 11px;
-  min-height: 46px;
-  padding: 0 18px;
-  border-radius: 11px;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 15px;
+  border-radius: 9px;
   color: #fff;
   background: var(--header-action);
-  font-size: 12px;
+  font-size: $fs-ui;
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   text-decoration: none;
   white-space: nowrap;
   transition: background-color 180ms ease, transform 180ms ease, box-shadow 180ms ease;
 
   svg {
-    @include icon(15px, 1.4);
+    @include icon(14px, 1.4);
   }
 
   &:hover {
-    background: var(--header-blue);
     transform: translateY(-1px);
   }
 
   /* Action principale « Créer / Rejoindre » : bouton or */
   &.cta-link {
     gap: 6px;
-    min-height: 42px;
-    padding-inline: 15px;
-    border-radius: 10px;
-    box-shadow: 0 6px 16px rgb(17 30 54 / 14%);
-    font-size: 11.5px;
-    font-weight: 750;
+    min-height: 36px;
+    padding-inline: 14px;
+    border-radius: 9px;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 35%), 0 3px 10px rgb(17 30 54 / 16%);
+    font-size: $fs-ui;
+    font-weight: 700;
     letter-spacing: 0.01em;
     @include gold-button;
 
@@ -702,12 +735,13 @@ $bp-phone: 560px;
     }
 
     &:hover:not(:disabled) {
-      box-shadow: 0 9px 20px rgb(17 30 54 / 20%);
-      transform: translateY(-2px);
+      box-shadow: inset 0 1px 0 rgb(255 255 255 / 40%), 0 8px 18px rgb(17 30 54 / 20%);
+      transform: translateY(-1px);
     }
 
     &:active:not(:disabled) {
-      box-shadow: 0 3px 8px rgb(17 30 54 / 16%);
+      box-shadow: 0 2px 6px rgb(17 30 54 / 16%);
+      transform: scale(0.97);
     }
   }
 }
@@ -715,11 +749,11 @@ $bp-phone: 560px;
 .menu-toggle {
   display: none;
   place-items: center;
-  width: 42px;
-  height: 42px;
+  width: 38px;
+  height: 38px;
   padding: 0;
   border: 1px solid var(--header-line);
-  border-radius: 10px;
+  border-radius: 9px;
   color: var(--header-ink);
   background: transparent;
   cursor: pointer;
@@ -790,7 +824,7 @@ $bp-phone: 560px;
   border-radius: 50%;
   color: #fff;
   background: linear-gradient(135deg, var(--role), color-mix(in srgb, var(--role) 65%, #000));
-  font-size: 11px;
+  font-size: $fs-small;
   font-weight: 700;
   letter-spacing: 0.04em;
 
@@ -824,7 +858,7 @@ $bp-phone: 560px;
 }
 
 .user-name {
-  font-size: 11.5px;
+  font-size: $fs-ui;
   font-weight: 700;
   white-space: nowrap;
 }
@@ -832,7 +866,7 @@ $bp-phone: 560px;
 .user-role,
 .user-email {
   color: var(--hd-text-soft);
-  font-size: 10px;
+  font-size: $fs-micro;
   white-space: nowrap;
 }
 
@@ -862,7 +896,7 @@ $bp-phone: 560px;
   border-radius: 11px;
   color: var(--role-ink);
   background: var(--role-soft);
-  font-size: 10px;
+  font-size: $fs-micro;
   font-weight: 700;
   letter-spacing: 0.03em;
 }
@@ -870,13 +904,13 @@ $bp-phone: 560px;
 .dropdown-item {
   display: block;
   width: 100%;
-  min-height: 42px;
-  padding: 10px 14px;
+  min-height: 36px;
+  padding: 8px 12px;
   border: 0;
   border-radius: 8px;
   color: var(--header-ink);
   background: transparent;
-  font-size: 12px;
+  font-size: $fs-ui;
   font-weight: 600;
   text-align: start;
   text-decoration: none;
@@ -915,7 +949,7 @@ $bp-phone: 560px;
 }
 
 .create-menu {
-  width: min(520px, calc(100vw - 32px));
+  width: min(480px, calc(100vw - 32px));
   min-width: min(300px, calc(100vw - 32px));
   max-block-size: min(80dvh, 760px);
 
@@ -981,7 +1015,8 @@ $bp-phone: 560px;
   .join-field-label,
   .cred-label {
     color: var(--header-muted);
-    font-size: 11px;
+    font-family: var(--hd-font);
+    font-size: $fs-small;
     font-weight: 700;
     letter-spacing: 0.03em;
     text-transform: uppercase;
@@ -989,10 +1024,11 @@ $bp-phone: 560px;
 
   input,
   textarea {
+    @include field(9px);
     width: 100%;
-    padding: 11px 14px;
-    font-size: 13px;
-    @include field;
+    padding: 8px 11px;
+    font-size: $fs-ui;
+    font-weight: 400;
 
     &::placeholder {
       color: #9aa3ba;
@@ -1005,13 +1041,13 @@ $bp-phone: 560px;
   }
 
   textarea {
-    min-height: 76px;
+    min-height: 70px;
     resize: vertical;
   }
 
   .join-error {
     color: #b3261e;
-    font-size: 11px;
+    font-size: $fs-small;
   }
 }
 
@@ -1029,7 +1065,7 @@ $bp-phone: 560px;
   margin: 0;
   padding: 9px 12px;
   border-radius: 8px;
-  font-size: 12px;
+  font-size: $fs-ui;
 }
 
 .join-form-error { color: #b3261e; background: rgb(179 38 30 / 8%); }
@@ -1050,11 +1086,11 @@ $bp-phone: 560px;
     align-items: center;
     justify-content: center;
     gap: 6px;
-    min-height: 40px;
+    min-height: 36px;
     padding-inline: 14px;
-    border-radius: 10px;
-    box-shadow: 0 4px 12px rgb(17 30 54 / 12%);
-    font-size: 12px;
+    border-radius: 9px;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 35%), 0 3px 10px rgb(17 30 54 / 14%);
+    font-size: $fs-ui;
     font-weight: 700;
     @include gold-button;
 
@@ -1087,7 +1123,7 @@ $bp-phone: 560px;
   border: 0;
   color: #657187;
   background: transparent;
-  font-size: 11px;
+  font-size: $fs-small;
   font-weight: 650;
   line-height: 1.2;
   cursor: pointer;
@@ -1133,14 +1169,14 @@ $bp-phone: 560px;
 .title-counter {
   justify-self: end;
   color: var(--header-muted);
-  font-size: 11px;
+  font-size: $fs-small;
   font-variant-numeric: tabular-nums;
 }
 
 .config-hint {
   display: block;
   color: var(--header-muted);
-  font-size: 11px;
+  font-size: $fs-small;
   line-height: 1.4;
 }
 
@@ -1152,7 +1188,7 @@ $bp-phone: 560px;
   > summary {
     padding: 11px 12px;
     color: var(--header-ink);
-    font-size: 12px;
+    font-size: $fs-ui;
     font-weight: 700;
     cursor: pointer;
   }
@@ -1187,7 +1223,7 @@ $bp-phone: 560px;
   align-items: center;
   gap: 7px;
   color: var(--header-ink);
-  font-size: 12px;
+  font-size: $fs-ui;
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
@@ -1201,12 +1237,13 @@ $bp-phone: 560px;
 }
 
 .recurrence-select {
-  min-height: 38px;
-  max-width: 100%;
-  padding: 7px 10px;
-  font-size: 12px;
-  cursor: pointer;
   @include field(8px);
+  min-height: 34px;
+  max-width: 100%;
+  padding: 5px 10px;
+  font-size: $fs-ui;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 .meeting-summary {
@@ -1233,7 +1270,7 @@ $bp-phone: 560px;
     display: grid;
     grid-template-columns: minmax(90px, 0.7fr) minmax(0, 1.3fr);
     gap: 8px;
-    font-size: 12px;
+    font-size: $fs-ui;
   }
 
   dt {
@@ -1253,7 +1290,7 @@ $bp-phone: 560px;
   margin: 0;
   padding: 0 2px;
   color: var(--header-muted);
-  font-size: 12px;
+  font-size: $fs-ui;
 }
 
 .cred-row {
@@ -1274,7 +1311,7 @@ $bp-phone: 560px;
     color: var(--header-ink);
     background: #fafbfe;
     direction: ltr;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-family: $font-mono;
     font-size: 14px;
     font-weight: 700;
     letter-spacing: 0.08em;
@@ -1301,6 +1338,7 @@ $bp-phone: 560px;
   border-radius: 10px;
   color: var(--role-ink);
   background: var(--role-soft);
+  font-size: $fs-ui;
   font-weight: 700;
   cursor: pointer;
   transition: background-color 150ms ease, border-color 150ms ease, transform 120ms ease;
@@ -1390,11 +1428,16 @@ $bp-phone: 560px;
     gap: 2px;
   }
 
-  .nav-link {
-    min-height: 46px;
-    padding: 11px 13px;
+  .nav-link,
+  .login-link {
+    min-height: 42px;
+    padding: 9px 12px;
     border-radius: 10px;
-    font-size: 14px;
+    font-size: 13px;
+
+    &::after {
+      display: none;
+    }
 
     &.is-active {
       font-weight: 700;
@@ -1410,8 +1453,8 @@ $bp-phone: 560px;
   }
 
   .language-toggle {
-    min-width: 126px;
-    min-height: 44px;
+    min-width: 118px;
+    min-height: 40px;
   }
 
   .language-menu {
@@ -1423,7 +1466,7 @@ $bp-phone: 560px;
   .apply-link.cta-link {
     order: 3;
     flex: 1 1 100%;
-    min-height: 44px;
+    min-height: 40px;
   }
 
   .user-menu {
@@ -1460,7 +1503,7 @@ $bp-phone: 560px;
 
 @include below($bp-phone) {
   .brand-name {
-    font-size: 12px;
+    font-size: $fs-ui;
   }
 
   .brand-tagline {
@@ -1469,16 +1512,16 @@ $bp-phone: 560px;
   }
 
   .menu-toggle {
-    width: 40px;
-    height: 40px;
+    width: 38px;
+    height: 38px;
   }
 
   .primary-navigation {
-    padding: 10px;
+    padding: 8px;
   }
 
   .language-toggle {
-    min-width: 122px;
+    min-width: 112px;
     padding-inline: 10px;
   }
 
@@ -1510,8 +1553,9 @@ $bp-phone: 560px;
    Rien ici ne s'applique au header public.
    ============================================================ */
 
-/* Peau commune des champs de l'espace connecté (input, textarea, select). */
-@mixin au-input($hover: true) {
+/* Peau commune des champs de l'espace connecté (input, textarea, select).
+   $weight : 500 pour les inputs, 600 pour les select. */
+@mixin au-input($hover: true, $weight: 500) {
   min-height: 34px;
   border: 1px solid var(--au-border);
   border-radius: var(--au-radius);
@@ -1519,8 +1563,8 @@ $bp-phone: 560px;
   background-color: #fff;
   box-shadow: inset 0 1px 2px rgb(17 30 54 / 4%);
   caret-color: var(--role);
-  font-size: 12px;
-  font-weight: 500;
+  font-size: $fs-ui;
+  font-weight: $weight;
   transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
 
   @if $hover {
@@ -1565,10 +1609,7 @@ $bp-phone: 560px;
 
   .user-dropdown,
   .join-dropdown {
-    padding: 6px;
     border-color: var(--au-border);
-    border-radius: 12px;
-    box-shadow: 0 1px 2px rgb(17 30 54 / 6%), 0 18px 40px -14px rgb(17 30 54 / 30%);
   }
 
   .user-dropdown {
@@ -1589,7 +1630,7 @@ $bp-phone: 560px;
     .user-avatar.large {
       width: 36px;
       height: 36px;
-      font-size: 12px;
+      font-size: $fs-ui;
     }
   }
 
@@ -1624,7 +1665,7 @@ $bp-phone: 560px;
     min-height: 32px;
     padding-inline: 10px;
     border-radius: 8px;
-    font-size: 11.5px;
+    font-size: $fs-ui;
 
     &:hover:not(.is-active) {
       background: var(--hd-pill-hover);
@@ -1687,13 +1728,13 @@ $bp-phone: 560px;
   }
 
   .user-name {
-    font-size: 11px;
+    font-size: $fs-small;
   }
 
   .user-avatar {
     width: 26px;
     height: 26px;
-    font-size: 10px;
+    font-size: $fs-micro;
     box-shadow: 0 0 0 2px var(--hd-surface), 0 0 0 3px color-mix(in srgb, var(--role) 45%, transparent);
   }
 
@@ -1703,7 +1744,7 @@ $bp-phone: 560px;
     gap: 9px;
     min-height: 34px;
     padding: 7px 12px;
-    font-size: 11.5px;
+    font-size: $fs-ui;
 
     svg {
       @include icon(15px, 1.6);
@@ -1749,7 +1790,7 @@ $bp-phone: 560px;
     min-width: 104px;
     min-height: 32px;
     padding: 0 8px 0 10px;
-    font-size: 11.5px;
+    font-size: $fs-ui;
     border-radius: var(--au-radius);
     box-shadow: none;
   }
@@ -1771,7 +1812,7 @@ $bp-phone: 560px;
     min-height: 32px;
     padding: 5px 9px;
     border-radius: 6px;
-    font-size: 12px;
+    font-size: $fs-ui;
     font-weight: 550;
 
     &:hover,
@@ -1797,17 +1838,15 @@ $bp-phone: 560px;
   .recurrence-select {
     appearance: none;
     padding-block: 5px;
-    padding-inline: 10px 30px;
+    padding-inline: 10px 30px;   // logique : s'inverse tout seul en RTL
     color-scheme: light;
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
     background-position: right 10px center;
     background-size: 11px;
-    font-weight: 600;
-    @include au-input(false);
+    @include au-input(false, 600);
 
     &:dir(rtl) {
-      padding-inline: 10px 30px;
       background-position: left 10px center;
     }
   }
@@ -1820,7 +1859,7 @@ $bp-phone: 560px;
     .join-field-label,
     .cred-label {
       color: var(--au-muted);
-      font-size: 10px;
+      font-size: $fs-micro;
       letter-spacing: 0.06em;
     }
 
@@ -1851,7 +1890,7 @@ $bp-phone: 560px;
 
     .join-error {
       color: var(--au-danger);
-      font-size: 11px;
+      font-size: $fs-small;
       font-weight: 600;
     }
   }
@@ -1888,7 +1927,7 @@ $bp-phone: 560px;
     padding-inline: 12px;
     border-radius: var(--au-radius);
     box-shadow: inset 0 1px 0 rgb(255 255 255 / 35%), 0 3px 10px rgb(17 30 54 / 16%);
-    font-size: 11.5px;
+    font-size: $fs-ui;
     font-weight: 700;
     letter-spacing: 0;
 
@@ -1920,7 +1959,7 @@ $bp-phone: 560px;
       gap: 7px;
       min-height: 36px;
       padding-inline: 14px;
-      font-size: 11.5px;
+      font-size: $fs-ui;
       border-radius: var(--au-radius);
       box-shadow: inset 0 1px 0 rgb(255 255 255 / 35%), 0 4px 12px rgb(17 30 54 / 14%);
       letter-spacing: 0.01em;
@@ -1942,7 +1981,7 @@ $bp-phone: 560px;
       width: auto;
       min-height: 36px;
       padding-inline: 12px;
-      font-size: 11.5px;
+      font-size: $fs-ui;
       border: 1px solid var(--au-border);
       border-radius: var(--au-radius);
       color: var(--au-muted);
@@ -1967,7 +2006,7 @@ $bp-phone: 560px;
   .invite-copy,
   .cred-row .cred-copy {
     min-height: 34px;
-    font-size: 11.5px;
+    font-size: $fs-ui;
     border: 1px solid color-mix(in srgb, var(--role) 40%, transparent);
     border-radius: var(--au-radius);
     color: var(--role-ink);
@@ -2052,6 +2091,56 @@ $bp-phone: 560px;
 
     .join-actions .dropdown-item {
       width: 100%;
+    }
+  }
+}
+
+/* ============================================================
+   8. CORRECTIF — typographie des contrôles du header public
+   (langue + « Se connecter » alignés sur les liens du menu)
+   ============================================================ */
+
+.site-header {
+  .nav-link,
+  .login-link,
+  .language-toggle,
+  .language-current,
+  .language-option,
+  .apply-link {
+    font-family: var(--hd-font);
+    font-size: $fs-ui;
+    font-weight: 600;
+  }
+
+  /* Le libellé « Français » hérite du bouton */
+  .language-toggle > .language-current {
+    font-size: inherit;
+    font-weight: inherit;
+  }
+
+  .language-option {
+    font-weight: 500;
+  }
+}
+
+/* Si langue / login sont des composants enfants (encapsulation Angular).
+   Adaptez les sélecteurs aux vrais noms de vos composants. */
+:host ::ng-deep {
+  app-language-picker,
+  app-language-switcher,
+  app-login-button {
+    font-family: var(--hd-font);
+    font-size: $fs-ui;
+    font-weight: 600;
+
+    button,
+    a,
+    span,
+    select {
+      font-family: inherit;
+      font-size: inherit;
+      font-weight: inherit;
+      line-height: 1;
     }
   }
 }
