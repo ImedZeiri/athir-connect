@@ -1,7 +1,7 @@
 import { Injectable, signal, computed, inject } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Router } from '@angular/router';
-import { Observable, tap, catchError, of } from 'rxjs';
+import { Observable, tap, throwError, catchError } from 'rxjs';
 
 export type UserRole = 'student' | 'teacher' | 'manager';
 
@@ -13,14 +13,14 @@ export interface AuthUser {
   avatar: string;
 }
 
-interface LoginResponse {
+export interface LoginResponse {
   access_token: string;
   user: AuthUser;
 }
 
-const API = 'http://localhost:3000/api';
+const API         = 'http://localhost:3000/api';
 const STORAGE_KEY = 'athir_user';
-const TOKEN_KEY = 'athir_token';
+const TOKEN_KEY   = 'athir_token';
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
@@ -33,16 +33,17 @@ export class AuthService {
   readonly isLoggedIn  = computed(() => this._user() !== null);
   readonly role        = computed(() => this._user()?.role ?? null);
 
-  login(email: string, password: string): Observable<boolean> {
+  login(email: string, password: string): Observable<LoginResponse> {
     return this.http.post<LoginResponse>(`${API}/auth/login`, { email, password }).pipe(
       tap(res => {
         sessionStorage.setItem(TOKEN_KEY, res.access_token);
         sessionStorage.setItem(STORAGE_KEY, JSON.stringify(res.user));
         this._user.set(res.user);
       }),
-      tap(() => true),
-      catchError(() => of(false)),
-    ) as unknown as Observable<boolean>;
+      catchError((err: HttpErrorResponse) =>
+        throwError(() => new Error(err.error?.message ?? 'Erreur de connexion'))
+      ),
+    );
   }
 
   logout(): void {

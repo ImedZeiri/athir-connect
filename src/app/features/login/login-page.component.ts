@@ -2,14 +2,6 @@ import { Component, signal, inject, Input, Output, EventEmitter } from '@angular
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../core/services/auth.service';
-import { tap } from 'rxjs';
-
-interface DemoAccount {
-  role: string;
-  email: string;
-  password: string;
-  tone: 'yellow' | 'blue' | 'red';
-}
 
 @Component({
   selector: 'app-login-page',
@@ -86,10 +78,10 @@ interface DemoAccount {
               </div>
             </div>
 
-            @if (error()) {
+            @if (errorMsg()) {
               <p class="login-error" role="alert">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-                E-mail ou mot de passe incorrect. Vérifiez vos informations et réessayez.
+                {{ errorMsg() }}
               </p>
             }
 
@@ -468,37 +460,24 @@ export class LoginPageComponent {
 
   email    = '';
   password = '';
-  error    = signal(false);
   loading  = signal(false);
   showPwd  = signal(false);
 
-  readonly demoAccounts: DemoAccount[] = [
-    { role: 'Étudiant',   email: 'amira@athir.tn', password: 'student123', tone: 'yellow' },
-    { role: 'Enseignant', email: 'sonia@athir.tn', password: 'teacher123', tone: 'blue'   },
-    { role: 'Manager',    email: 'nadia@athir.tn', password: 'manager123', tone: 'red'    },
-  ];
-
-  fill(acc: DemoAccount): void {
-    this.email = acc.email;
-    this.password = acc.password;
-    this.error.set(false);
-  }
+  errorMsg = signal('');
 
   submit(): void {
-    this.error.set(false);
+    this.errorMsg.set('');
     this.loading.set(true);
 
-    this.auth.login(this.email, this.password).pipe(
-      tap({
-        next: () => {
-          this.loading.set(false);
-          if (this.modal) { this.dismissed.emit(); } else { this.router.navigate(['/dashboard']); }
-        },
-        error: () => {
-          this.loading.set(false);
-          this.error.set(true);
-        },
-      })
-    ).subscribe();
+    this.auth.login(this.email, this.password).subscribe({
+      next: () => {
+        this.loading.set(false);
+        if (this.modal) { this.dismissed.emit(); } else { this.router.navigate(['/dashboard']); }
+      },
+      error: (err: Error) => {
+        this.loading.set(false);
+        this.errorMsg.set(err.message);
+      },
+    });
   }
 }
