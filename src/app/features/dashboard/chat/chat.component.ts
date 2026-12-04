@@ -1,12 +1,14 @@
 import {
   AfterViewChecked,
   Component,
+  computed,
   ElementRef,
   HostBinding,
   HostListener,
   inject,
   Input,
   OnDestroy,
+  signal,
   ViewChild
 } from '@angular/core';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
@@ -84,6 +86,15 @@ interface Conversation {
             </div>
           </div>
           <div class="header-actions">
+            <button
+              class="header-action"
+              type="button"
+              aria-label="Rechercher"
+              title="Rechercher"
+              (click)="openSearch()"
+            >
+              <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="m14 14 3 3"/></svg>
+            </button>
             <button
               class="header-action"
               type="button"
@@ -412,6 +423,48 @@ interface Conversation {
             </form>
           }
           </div>
+        </div>
+      }
+
+      @if (searchOpen) {
+        <div class="dialog-backdrop" (click)="closeSearch()">
+          <section class="search-dialog" role="dialog" aria-modal="true" aria-label="Rechercher" (click)="$event.stopPropagation()">
+            <div class="search-dialog-head">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="m14 14 3 3"/></svg>
+              <input
+                type="search"
+                class="search-dialog-input"
+                placeholder="Rechercher une personne, un groupe, un message…"
+                aria-label="Rechercher"
+                [value]="searchQuery()"
+                (input)="searchQuery.set($any($event.target).value)"
+                name="searchQuery"
+                autofocus
+              />
+              <button class="dialog-close" type="button" aria-label="Fermer" (click)="closeSearch()">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7"/></svg>
+              </button>
+            </div>
+            <div class="search-results">
+              @if (searchQuery().trim() && !searchResults().length) {
+                <p class="search-empty">Aucun résultat pour « {{ searchQuery() }} »</p>
+              }
+              @for (result of searchResults(); track $index) {
+                <button class="search-result-row" type="button" (click)="selectSearchResult(result)">
+                  <span class="search-result-icon" [class]="result.kind">
+                    @if (result.kind === 'person') { 👤 }
+                    @else if (result.kind === 'group') { 💬 }
+                    @else { 🔍 }
+                  </span>
+                  <span class="search-result-text">
+                    <strong>{{ result.label }}</strong>
+                    <small>{{ result.sub }}</small>
+                  </span>
+                  <span class="search-result-kind">{{ result.kind === 'person' ? 'Personne' : result.kind === 'group' ? 'Conversation' : 'Message' }}</span>
+                </button>
+              }
+            </div>
+          </section>
         </div>
       }
 
@@ -1280,6 +1333,62 @@ interface Conversation {
     .create-button:disabled { border-color: #cbd5e1; background: #cbd5e1; cursor: default; }
     .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
 
+    /* ── Recherche ── */
+    .search-dialog {
+      width: min(100%, 400px);
+      max-height: min(520px, 90%);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: var(--surface);
+      box-shadow: 0 20px 56px rgb(11 20 38 / 26%);
+    }
+    .search-dialog-head {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 11px 12px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+    }
+    .search-dialog-head > svg { width: 15px; height: 15px; flex: 0 0 15px; fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-linecap: round; }
+    .search-dialog-input {
+      min-width: 0;
+      flex: 1;
+      border: 0;
+      outline: 0;
+      background: transparent;
+      color: var(--ink);
+      font: inherit;
+      font-size: .78rem;
+    }
+    .search-dialog-input::placeholder { color: #94a3b8; }
+    .search-results { overflow-y: auto; padding: 6px; }
+    .search-empty { padding: 16px; color: var(--muted); font-size: .72rem; text-align: center; }
+    .search-result-row {
+      display: flex;
+      width: 100%;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 9px;
+      border: 0;
+      border-radius: 9px;
+      background: transparent;
+      color: var(--ink);
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+      transition: background 120ms ease;
+    }
+    .search-result-row:hover { background: var(--navy-soft); }
+    .search-result-icon { font-size: .9rem; flex: 0 0 auto; }
+    .search-result-text { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 1px; }
+    .search-result-text strong { overflow: hidden; font-size: .72rem; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+    .search-result-text small { color: var(--muted); font-size: .62rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .search-result-kind { padding: 1px 7px; border-radius: 99px; background: var(--navy-tint); color: var(--navy); font-size: .58rem; font-weight: 700; white-space: nowrap; }
+
     /* ── Modale zoom (sans header) ── */
     .viewer-backdrop {
       position: fixed;
@@ -1558,6 +1667,7 @@ export class ChatComponent implements AfterViewChecked, OnDestroy {
 
   @HostListener('document:keydown.escape')
   onEscape(): void {
+    if (this.searchOpen) { this.closeSearch(); return; }
     if (this.selectedAttachment) this.closeAttachmentPreview();
     else if (this.callDialogOpen) this.closeCallDialog();
     else if (this.showCreateGroup) this.closeGroupDialog();
@@ -1588,6 +1698,51 @@ export class ChatComponent implements AfterViewChecked, OnDestroy {
   groupName = '';
   groupError = '';
   pendingAttachments: ChatAttachment[] = [];
+
+  // ── Recherche ──
+  searchOpen = false;
+  readonly searchQuery = signal('');
+  readonly searchResults = computed(() => {
+    const q = this.searchQuery().trim().toLowerCase();
+    if (!q) return [];
+    type R = { kind: 'person' | 'group' | 'message'; label: string; sub: string; conversationId: string; messageId?: number };
+    const results: R[] = [];
+    for (const user of this.onlineUsers) {
+      if (user.name.toLowerCase().includes(q))
+        results.push({ kind: 'person', label: user.name, sub: 'En ligne', conversationId: `direct-${user.id}` });
+    }
+    for (const conv of this.conversations) {
+      if (conv.title.toLowerCase().includes(q))
+        results.push({ kind: 'group', label: conv.title, sub: conv.kind === 'channel' ? 'Canal' : conv.kind === 'group' ? 'Groupe' : 'Privé', conversationId: conv.id });
+    }
+    for (const conv of this.conversations) {
+      for (const msg of conv.messages) {
+        if (msg.text.toLowerCase().includes(q))
+          results.push({ kind: 'message', label: msg.text.slice(0, 60) + (msg.text.length > 60 ? '…' : ''), sub: `${msg.author} · ${conv.title}`, conversationId: conv.id, messageId: msg.id });
+      }
+    }
+    return results.slice(0, 20);
+  });
+
+  openSearch(): void { this.searchOpen = true; this.searchQuery.set(''); }
+  closeSearch(): void { this.searchOpen = false; this.searchQuery.set(''); }
+
+  selectSearchResult(result: { kind: 'person' | 'group' | 'message'; conversationId: string; messageId?: number }): void {
+    if (result.kind === 'person') {
+      const userId = result.conversationId.replace('direct-', '');
+      const user = this.onlineUsers.find(u => u.id === userId);
+      if (user) this.openDirectChat(user);
+    } else {
+      const existing = this.conversations.find(c => c.id === result.conversationId);
+      if (existing) { this.activeConversationId = result.conversationId; this.showPeople = false; }
+    }
+    this.closeSearch();
+    if (result.messageId) {
+      setTimeout(() => {
+        this.msgList?.nativeElement.querySelector(`#message-${result.messageId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 80);
+    }
+  }
 
   readonly onlineUsers: ChatUser[] = [
     { id: 'sonia', name: 'Sonia Mansouri', initials: 'SM', online: true },
