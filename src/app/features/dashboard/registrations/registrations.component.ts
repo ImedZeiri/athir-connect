@@ -1,6 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { RegistrationsService, RegistrationFilter, Registration } from '../../core/services/registrations.service';
-import { AuthService } from '../../core/services/auth.service';
+import { RegistrationsService, RegistrationFilter, Registration } from '../../../core/services/registrations.service';
+import { AuthService } from '../../../core/services/auth.service';
 
 @Component({
   selector: 'app-registrations',

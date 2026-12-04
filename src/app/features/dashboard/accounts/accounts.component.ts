@@ -1,6 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { AccountsService, AccountFilter, Account } from '../../core/services/accounts.service';
-import { AuthService } from '../../core/services/auth.service';
+import { AccountsService, AccountFilter, Account } from '../../../core/services/accounts.service';
+import { AuthService } from '../../../core/services/auth.service';
 
 @Component({
   selector: 'app-accounts',

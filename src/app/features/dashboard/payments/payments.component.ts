@@ -1,6 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { PaymentsService, PaymentFilter, SortField, SortDir } from '../../core/services/payments.service';
-import { AuthService } from '../../core/services/auth.service';
+import { PaymentsService, PaymentFilter, SortField, SortDir } from '../../../core/services/payments.service';
+import { AuthService } from '../../../core/services/auth.service';
 
 @Component({
   selector: 'app-payments',

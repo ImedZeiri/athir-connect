@@ -12,8 +12,8 @@ import {
   signal,
 } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
-import { AuthService } from '../../core/services/auth.service';
-import { Meeting } from '../../core/services/meetings.service';
+import { AuthService } from '../../../core/services/auth.service';
+import { Meeting } from '../../../core/services/meetings.service';
 import {
   downloadFile,
   IconName,
@@ -24,6 +24,8 @@ import {
   safeFileName,
   writeStorage,
 } from './meetings-shared';
+import { MeetingAttachmentsService } from '../../../core/services/meeting-attachments.service';
+import { MeetingAttachmentsComponent } from './meeting-attachments.component';
 import { WhiteboardComponent } from './whiteboard.component';
 
 interface Participant {
@@ -43,7 +45,7 @@ interface RoomMessage {
   time: string;
 }
 
-type Panel = 'people' | 'chat' | 'notes';
+type Panel = 'people' | 'chat' | 'notes' | 'files';
 type Device = 'camera' | 'mic' | 'screen';
 
 
@@ -56,7 +58,7 @@ const DEMO_GUESTS: Omit<Participant, 'isLocal' | 'handUp'>[] = [
 @Component({
   selector: 'app-meeting-room',
   standalone: true,
-  imports: [NgTemplateOutlet, MeetIconComponent, WhiteboardComponent],
+  imports: [NgTemplateOutlet, MeetIconComponent, WhiteboardComponent, MeetingAttachmentsComponent],
   template: `
     <main class="room">
       <header class="room-header">
@@ -179,7 +181,7 @@ const DEMO_GUESTS: Omit<Participant, 'isLocal' | 'handUp'>[] = [
               <div class="side-head">
                 <div class="tabs" role="tablist">
                   @for (tab of tabs; track tab.id) {
-                    <button type="button" role="tab" [class.active]="current === tab.id" [attr.aria-selected]="current === tab.id" (click)="panel.set(tab.id)">{{ tab.label }}</button>
+                    <button type="button" role="tab" [class.active]="current === tab.id" [attr.aria-selected]="current === tab.id" (click)="panel.set(tab.id)">{{ tab.label }}@if (tab.id === 'files' && attachmentCount()) { <span class="count">{{ attachmentCount() }}</span> }</button>
                   }
                 </div>
                 <button type="button" class="side-close" (click)="closePanel()" aria-label="Fermer le panneau" title="Fermer le panneau (Échap)">
@@ -249,6 +251,9 @@ const DEMO_GUESTS: Omit<Participant, 'isLocal' | 'handUp'>[] = [
                       <app-meet-icon name="download" /> Télécharger les notes
                     </button>
                   </div>
+                }
+                @case ('files') {
+                  <app-meeting-attachments [meetingId]="meeting.id" [canModerate]="canModerate()" />
                 }
               }
             </aside>
@@ -351,7 +356,7 @@ const DEMO_GUESTS: Omit<Participant, 'isLocal' | 'handUp'>[] = [
           <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="leave-title" (click)="$event.stopPropagation()">
             <span class="kicker">Réunion</span>
             <h2 id="leave-title">Quitter la salle ?</h2>
-            <p>{{ recording() ? 'L’enregistrement en cours sera arrêté et téléchargé.' : 'Votre tableau blanc et vos notes restent sauvegardés sur cet appareil.' }}</p>
+            <p>{{ recording() ? 'L’enregistrement en cours sera arrêté et téléchargé.' : 'Votre tableau blanc est joint à la réunion et vos notes restent sauvegardées sur cet appareil.' }}</p>
             <div class="dialog-actions">
               <button type="button" class="btn btn-outline" (click)="confirmLeave.set(false)">Rester</button>
               @if (role() === 'manager') {
@@ -461,6 +466,7 @@ const DEMO_GUESTS: Omit<Participant, 'isLocal' | 'handUp'>[] = [
       .tabs { display: flex; flex: 1; gap: 2px; padding: 3px; border-radius: 9px; background: var(--navy-soft); }
       .tabs button { flex: 1; padding: 5px 4px; border: 0; border-radius: 7px; background: transparent; color: var(--ink-secondary); font: inherit; font-size: .68rem; font-weight: 700; cursor: pointer; }
       .tabs button.active { background: var(--navy); color: #fff; }
+      .tabs .count { margin-left: 4px; padding: 0 5px; border-radius: 99px; background: var(--accent); color: #fff; font-size: .56rem; }
       .side-close { display: grid; width: 28px; height: 28px; flex: 0 0 28px; place-items: center; border: 0; border-radius: 8px; background: var(--navy-soft); color: var(--navy); cursor: pointer; }
       .side-close:hover { background: var(--navy-tint); }
       .panel { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 7px; padding: 8px; }
@@ -554,7 +560,9 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
   private readonly auth = inject(AuthService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
+  private readonly attachments = inject(MeetingAttachmentsService);
   readonly role = this.auth.role;
+  readonly attachmentCount = computed(() => this.attachments.count(this.meeting.id));
   readonly canModerate = computed(() => this.role() === 'teacher' || this.role() === 'manager');
 
   readonly joined = signal(false);
@@ -622,6 +630,7 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     { id: 'people', label: 'Membres', icon: 'users', key: 'P' },
     { id: 'chat', label: 'Messages', icon: 'chat', key: 'C' },
     { id: 'notes', label: 'Notes', icon: 'notes', key: 'N' },
+    { id: 'files', label: 'Fichiers', icon: 'paperclip', key: 'J' },
   ];
   readonly emojis = ['👍', '👏', '❤️', '😂', '🎉', '🤔'];
   readonly shortcuts = [
@@ -631,7 +640,7 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     { key: 'W', label: 'Ouvrir le tableau blanc' },
     { key: 'H', label: 'Lever ou baisser la main' },
     { key: 'F', label: 'Plein écran' },
-    { key: 'P / C / N', label: 'Membres, messages ou notes' },
+    { key: 'P / C / N / J', label: 'Membres, messages, notes ou fichiers' },
     { key: 'Échap', label: 'Fermer le panneau' },
     { key: 'Maj', label: 'Formes régulières sur le tableau' },
     { key: 'Suppr', label: 'Effacer l’élément sélectionné' },
@@ -717,6 +726,7 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
       case 'p': this.togglePanel('people'); break;
       case 'c': this.togglePanel('chat'); break;
       case 'n': this.togglePanel('notes'); break;
+      case 'j': this.togglePanel('files'); break;
     }
   }
 

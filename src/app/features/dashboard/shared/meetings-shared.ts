@@ -126,6 +126,11 @@ const ICONS = {
   file: 'M7 3h7l5 5v13H7zm7 0v5h5',
   bars: 'M6 20v-6m6 6V4m6 16V10',
   money: 'M12 3v18m4-14h-5.5a2.5 2.5 0 0 0 0 5h3a2.5 2.5 0 0 1 0 5H8',
+  image: 'M4 5h16v14H4zm0 11 5-5 4 4 3-3 4 4M9 9h.01',
+  upload: 'M12 16V5m-5 5 5-5 5 5M5 20h14',
+  play: 'm8 5 11 7-11 7z',
+  eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z',
+  paperclip: 'm20 11-8.5 8.500a5 5 0 0 1-7-7L13 4a3.500 3.500 0 0 1 5 5l-8.500 8.500a2 2 0 0 1-3-3L14 7',
 } as const;
 
 export type IconName = keyof typeof ICONS;
@@ -187,4 +192,24 @@ export function isTypingTarget(target: EventTarget | null): boolean {
     target instanceof HTMLElement &&
     (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
   );
+}
+
+export function dataUrlToBlob(dataUrl: string): Blob {
+  const [head, body = ''] = dataUrl.split(',');
+  const mime = /data:([^;]+)/.exec(head)?.[1] ?? 'application/octet-stream';
+  const binary = atob(body);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
+}
+
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return bytes + ' o';
+  if (bytes < 1024 * 1024) return Math.round(bytes / 1024) + ' Ko';
+  if (bytes < 1024 * 1024 * 1024) return (bytes / 1024 / 1024).toFixed(1).replace('.', ',') + ' Mo';
+  return (bytes / 1024 / 1024 / 1024).toFixed(1).replace('.', ',') + ' Go';
+}
+
+export function initialsOf(name: string): string {
+  return name.split(/\s+/).map((part) => part.charAt(0)).join('').slice(0, 2).toUpperCase();
 }

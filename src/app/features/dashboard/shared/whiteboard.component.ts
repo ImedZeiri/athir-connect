@@ -13,8 +13,11 @@ import {
   signal,
   ViewChild,
 } from '@angular/core';
-import { MeetingsService } from '../../core/services/meetings.service';
+import { AuthService } from '../../../core/services/auth.service';
+import { MeetingAttachmentsService } from '../../../core/services/meeting-attachments.service';
+import { MeetingsService } from '../../../core/services/meetings.service';
 import {
+  dataUrlToBlob,
   downloadFile,
   IconName,
   isTypingTarget,
@@ -301,6 +304,8 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private readonly service = inject(MeetingsService);
+  private readonly attachments = inject(MeetingAttachmentsService);
+  private readonly auth = inject(AuthService);
 
   readonly tools: { id: Tool; label: string; icon: IconName; key: string }[] = [
     { id: 'select', label: 'Sélectionner / déplacer', icon: 'select', key: '1' },
@@ -351,6 +356,10 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
   private scale = 1;
   private resizing: { edge: Edge; x: number; y: number; width: number; height: number; scale: number; factorX: number; factorY: number; wasFit: boolean } | null = null;
   readonly status = signal('Sauvegarde automatique sur cet appareil.');
+  readonly hasContent = computed(() => this.pages().some((page) => page.length > 0));
+  /** Dernière version jointe à la réunion, par page : évite de régénérer les pages inchangées. */
+  private readonly attached = new Map<number, { shapes: Shape[]; sig: string }>();
+  private attachChain: Promise<void> = Promise.resolve();
 
   private current: Shape | null = null;
   private dragFrom: Point | null = null;
@@ -370,6 +379,8 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
 
   ngOnInit(): void {
     this.load();
+    // Jointure initiale : le contenu déjà présent est ajouté aux pièces jointes sans action de l’utilisateur.
+    if (this.hasContent()) this.attachToMeeting();
   }
 
   ngAfterViewInit(): void {
@@ -729,6 +740,52 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
       this.status.set('Image PNG téléchargée.');
     } catch {
       this.status.set('Export impossible dans ce navigateur.');
+    }
+  }
+
+  /**
+   * Joint automatiquement chaque page non vide (PNG) aux pièces jointes de la réunion.
+   * Appelée à l’ouverture puis après chaque modification (via la sauvegarde différée).
+   * L’identifiant est stable par page : l’image est remplacée, jamais dupliquée.
+   */
+  private attachToMeeting(): void {
+    this.attachChain = this.attachChain.then(() => this.syncAttachments());
+  }
+
+  private async syncAttachments(): Promise<void> {
+    const pages = this.pages();
+    const sig = this.paperWidth() + 'x' + this.paperHeight() + ':' + this.background();
+    const base = safeFileName(this.meetingTitle) + '-tableau';
+    const author = this.auth.currentUser()?.name || 'Participant';
+    try {
+      for (let i = 0; i < pages.length; i++) {
+        const id = 'wb-' + this.meetingId + '-p' + (i + 1);
+        const done = this.attached.get(i);
+        if (!pages[i].length) {
+          // Page vidée : on retire l’ancienne image.
+          if (this.attachments.items().some((item) => item.id === id)) await this.attachments.remove(id);
+          this.attached.delete(i);
+          continue;
+        }
+        if (done && done.shapes === pages[i] && done.sig === sig) continue;
+        await this.attachments.add(this.meetingId, dataUrlToBlob(this.snapshot(pages[i], 2400)), {
+          id,
+          name: base + '-page-' + (i + 1) + '.png',
+          kind: 'whiteboard',
+          author,
+        });
+        this.attached.set(i, { shapes: pages[i], sig });
+      }
+      // Pages supprimées : on retire les images en trop.
+      for (const item of this.attachments.forMeeting(this.meetingId)) {
+        const match = /^wb-.+-p(\d+)$/.exec(item.id);
+        if (item.kind === 'whiteboard' && item.id.startsWith('wb-' + this.meetingId + '-p') && match && Number(match[1]) > pages.length) {
+          await this.attachments.remove(item.id);
+        }
+      }
+      this.status.set('Enregistré et joint à la réunion.');
+    } catch (error) {
+      this.status.set(error instanceof Error ? error.message : 'Impossible de joindre le tableau à la réunion.');
     }
   }
 
@@ -1202,6 +1259,7 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
       saved = false;
     }
     this.status.set(saved ? 'Sauvegardé sur cet appareil.' : 'Sauvegarde incomplète : exportez en PNG par sécurité.');
+    this.attachToMeeting();
   }
 
   private newId(): string {

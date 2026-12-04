@@ -3,10 +3,10 @@ import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
 import { filter, Subscription } from 'rxjs';
 import { I18nService } from './core/services/i18n.service';
 import { AuthService } from './core/services/auth.service';
-import { SiteHeaderComponent } from './layout/site-header.component';
-import { SiteFooterComponent } from './layout/site-footer.component';
+import { SiteHeaderComponent } from './layout/header/site-header.component';
+import { SiteFooterComponent } from './layout/footer/site-footer.component';
 import { WhatsappFabComponent } from './shared/components/whatsapp-fab.component';
-import { ChatComponent } from './features/dashboard/chat.component';
+import { ChatComponent } from './features/dashboard/chat/chat.component';
 
 @Component({
   selector: 'app-root',
@@ -97,7 +97,7 @@ styles: [`
 export class AppComponent implements OnDestroy {
   readonly i18n = inject(I18nService);
   readonly auth = inject(AuthService);
-  chatExpanded = true;
+  chatExpanded = false;
   chatWide = false;
   currentUrl = '/';
   readonly toggleChat = () => { this.chatExpanded = !this.chatExpanded; };

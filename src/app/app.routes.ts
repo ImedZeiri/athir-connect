@@ -60,38 +60,44 @@ export const routes: Routes = [
   {
     path: 'dashboard',
     canActivate: [authGuard],
-    children: [
-      {
-        path: '',
-        loadComponent: () => import('./features/dashboard/dashboard-page.component').then((m) => m.DashboardPageComponent),
-        data: { titleKey: 'app.dashboard' }
-      },
-      {
-        path: 'meetings',
-        loadComponent: () => import('./features/dashboard/meetings.component').then((m) => m.MeetingsComponent),
-        data: { titleKey: 'app.meetings' }
-      },
-      {
-        path: 'recordings',
-        loadComponent: () => import('./features/dashboard/recordings.component').then((m) => m.RecordingsComponent),
-        data: { titleKey: 'app.recordings' }
-      },
-      {
-        path: 'payments',
-        loadComponent: () => import('./features/dashboard/payments.component').then((m) => m.PaymentsComponent),
-        data: { titleKey: 'app.payments' }
-      },
-      {
-        path: 'registrations',
-        loadComponent: () => import('./features/dashboard/registrations.component').then((m) => m.RegistrationsComponent),
-        data: { titleKey: 'app.registrations' }
-      },
-      {
-        path: 'accounts',
-        loadComponent: () => import('./features/dashboard/accounts.component').then((m) => m.AccountsComponent),
-        data: { titleKey: 'app.accounts' }
-      }
-    ]
+    loadComponent: () => import('./features/dashboard/dashboard-page/dashboard-page.component').then((m) => m.DashboardPageComponent),
+    data: { titleKey: 'app.dashboard' }
+  },
+  {
+    path: 'meetings',
+    canActivate: [authGuard],
+    loadComponent: () => import('./features/dashboard/meetings/meetings.component').then((m) => m.MeetingsComponent),
+    data: { titleKey: 'app.meetings' }
+  },
+  {
+    path: 'recordings',
+    canActivate: [authGuard],
+    loadComponent: () => import('./features/dashboard/recordings/recordings.component').then((m) => m.RecordingsComponent),
+    data: { titleKey: 'app.recordings' }
+  },
+  {
+    path: 'recordings/:id',
+    canActivate: [authGuard],
+    loadComponent: () => import('./features/dashboard/recording-detail/recording-detail.component').then((m) => m.RecordingDetailComponent),
+    data: { titleKey: 'app.recordings' }
+  },
+  {
+    path: 'payments',
+    canActivate: [authGuard],
+    loadComponent: () => import('./features/dashboard/payments/payments.component').then((m) => m.PaymentsComponent),
+    data: { titleKey: 'app.payments' }
+  },
+  {
+    path: 'registrations',
+    canActivate: [authGuard],
+    loadComponent: () => import('./features/dashboard/registrations/registrations.component').then((m) => m.RegistrationsComponent),
+    data: { titleKey: 'app.registrations' }
+  },
+  {
+    path: 'accounts',
+    canActivate: [authGuard],
+    loadComponent: () => import('./features/dashboard/accounts/accounts.component').then((m) => m.AccountsComponent),
+    data: { titleKey: 'app.accounts' }
   },
   {
     path: '**',

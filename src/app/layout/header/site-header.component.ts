@@ -15,10 +15,10 @@ import {
 import { FormsModule } from '@angular/forms';
 import { NavigationEnd, Router, RouterLink } from '@angular/router';
 import { filter, Subscription } from 'rxjs';
-import { UserRole, AuthService } from '../core/services/auth.service';
-import { LoginModalService } from '../core/services/login-modal.service';
-import { MeetingModalService } from '../core/services/meeting-modal.service';
-import { MeetingCreateError, MeetingsService, RecurrenceCycle } from '../core/services/meetings.service';
+import { UserRole, AuthService } from '../../core/services/auth.service';
+import { LoginModalService } from '../../core/services/login-modal.service';
+import { MeetingModalService } from '../../core/services/meeting-modal.service';
+import { MeetingCreateError, MeetingsService, RecurrenceCycle } from '../../core/services/meetings.service';
 
 interface HeaderLink {
   key: string;
@@ -528,8 +528,8 @@ const PUBLIC_LINKS: HeaderLink[] = [
 
 const LEARNING_LINKS: HeaderLink[] = [
   { key: 'app.dashboard', path: '/dashboard', exact: true, icon: ICONS.dashboard },
-  { key: 'app.meetings', path: '/dashboard/meetings', icon: ICONS.meetings },
-  { key: 'app.recordings', path: '/dashboard/recordings', icon: ICONS.recordings }
+  { key: 'app.meetings', path: '/meetings', icon: ICONS.meetings },
+  { key: 'app.recordings', path: '/recordings', icon: ICONS.recordings }
 ];
 
 const ROLE_LINKS: Record<UserRole, HeaderLink[]> = {
@@ -537,17 +537,17 @@ const ROLE_LINKS: Record<UserRole, HeaderLink[]> = {
   teacher: LEARNING_LINKS,
   manager: [
     { key: 'app.dashboard', path: '/dashboard', exact: true, icon: ICONS.dashboard },
-    { key: 'app.meetings', path: '/dashboard/meetings', icon: ICONS.meetings },
-    { key: 'app.payments', path: '/dashboard/payments', icon: ICONS.payments },
-    { key: 'app.registrations', path: '/dashboard/registrations', icon: ICONS.registrations },
-    { key: 'app.accounts', path: '/dashboard/accounts', icon: ICONS.accounts }
+    { key: 'app.meetings', path: '/meetings', icon: ICONS.meetings },
+    { key: 'app.payments', path: '/payments', icon: ICONS.payments },
+    { key: 'app.registrations', path: '/registrations', icon: ICONS.registrations },
+    { key: 'app.accounts', path: '/accounts', icon: ICONS.accounts }
   ]
 };
 
 const ROLE_CTA: Record<UserRole, HeaderLink> = {
-  student: { key: 'app.cta.join', path: '/dashboard/meetings' },
-  teacher: { key: 'app.cta.join', path: '/dashboard/meetings' },
-  manager: { key: 'app.cta.create', path: '/dashboard/accounts' }
+  student: { key: 'app.cta.join', path: '/meetings' },
+  teacher: { key: 'app.cta.join', path: '/meetings' },
+  manager: { key: 'app.cta.create', path: '/accounts' }
 };
 
 @Component({
@@ -1070,7 +1070,7 @@ export class SiteHeaderComponent implements OnDestroy {
 
       this.joinRequested.emit({ meetingId: id, password: this.joinPassword });
       this.closeJoinModal();
-      void this.router.navigateByUrl('/dashboard/meetings');
+      void this.router.navigateByUrl('/meetings');
     } catch {
       this.joinError = this.t('app.join.error.failed');
     } finally {
@@ -1227,7 +1227,7 @@ export class SiteHeaderComponent implements OnDestroy {
 
   viewCreatedMeeting(): void {
     this.closeCreateMenu();
-    void this.router.navigateByUrl('/dashboard/meetings');
+    void this.router.navigateByUrl('/meetings');
   }
 
   togglePassword(): void {
@@ -1343,7 +1343,7 @@ export class SiteHeaderComponent implements OnDestroy {
       when: meeting.startNow ? '' : `${this.t('app.create.when')} : ${this.createdWhen}\n\n`,
       id: meeting.meetingId,
       password: meeting.password,
-      link: `${window.location.origin}/dashboard/meetings?join=${encodeURIComponent(meeting.meetingId)}`
+      link: `${window.location.origin}/meetings?join=${encodeURIComponent(meeting.meetingId)}`
     };
     return this.t('app.create.inviteMessage').replace(
       /\{(title|when|id|password|link)\}/g,

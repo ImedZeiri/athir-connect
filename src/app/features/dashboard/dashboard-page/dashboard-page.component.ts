@@ -1,8 +1,8 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { Router, RouterOutlet } from '@angular/router';
-import { AuthService } from '../../core/services/auth.service';
-import { Meeting, MeetingsService } from '../../core/services/meetings.service';
-import { MeetIconComponent, MEETING_THEME, IconName } from './meetings-shared';
+import { Router } from '@angular/router';
+import { AuthService } from '../../../core/services/auth.service';
+import { Meeting, MeetingsService } from '../../../core/services/meetings.service';
+import { MeetIconComponent, MEETING_THEME, IconName } from '../shared/meetings-shared';
 
 /** Page « Réunions » : à adapter si votre route porte un autre nom. */
 const MEETINGS_ROUTE = '/meetings';
@@ -22,7 +22,7 @@ type StudentFilter = 'all' | 'active' | 'pending' | 'done';
 @Component({
   selector: 'app-dashboard-page',
   standalone: true,
-  imports: [RouterOutlet, MeetIconComponent],
+  imports: [MeetIconComponent],
   template: `
     <div class="dash">
 
@@ -436,7 +436,6 @@ type StudentFilter = 'all' | 'active' | 'pending' | 'done';
         <div class="toast" role="status" aria-live="polite">{{ msg }}</div>
       }
 
-      <router-outlet />
     </div>
   `,
   styles: [

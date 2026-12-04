@@ -8,21 +8,23 @@ import {
   signal,
   ViewChild,
 } from '@angular/core';
-import { AuthService } from '../../core/services/auth.service';
-import { MeetingModalService } from '../../core/services/meeting-modal.service';
+import { AuthService } from '../../../core/services/auth.service';
+import { MeetingModalService } from '../../../core/services/meeting-modal.service';
 import {
   MeetingsService,
   Meeting,
   RecurrenceCycle,
-} from '../../core/services/meetings.service';
-import { MeetingRoomComponent } from './meeting-room.component';
+} from '../../../core/services/meetings.service';
+import { MeetingAttachmentsService } from '../../../core/services/meeting-attachments.service';
+import { MeetingAttachmentsComponent } from '../shared/meeting-attachments.component';
+import { MeetingRoomComponent } from '../shared/meeting-room.component';
 import {
   isTypingTarget,
   MEETING_THEME,
   MeetIconComponent,
   readStorage,
   writeStorage,
-} from './meetings-shared';
+} from '../shared/meetings-shared';
 
 type MeetingFilter = 'all' | 'live' | 'upcoming' | 'ended';
 type ViewMode = 'grid' | 'list';
@@ -45,7 +47,7 @@ function loadFavorites(): string[] {
 @Component({
   selector: 'app-meetings',
   standalone: true,
-  imports: [MeetIconComponent, MeetingRoomComponent],
+  imports: [MeetIconComponent, MeetingRoomComponent, MeetingAttachmentsComponent],
   template: `
     @if (activeMeeting(); as active) {
       <app-meeting-room [meeting]="active" (closed)="activeMeeting.set(null)" (ended)="endFromRoom(active)" />
@@ -126,7 +128,7 @@ function loadFavorites(): string[] {
                 }
                 <div class="meetings-list" [class.grid]="view() === 'grid'">
                   @for (m of group.items; track m.id) {
-                    <article [attr.id]="'meeting-' + m.id" [class]="'meeting-card ' + m.status" [class.is-joined]="joinedId() === m.id">
+                    <article [attr.id]="'meeting-' + m.id" [class]="'meeting-card ' + m.status" [class.is-joined]="joinedId() === m.id" [class.is-open]="expandedMeetingId() === m.id">
                       <div class="when">
                         <strong>{{ m.time }}</strong>
                         <small>{{ m.date }}</small>
@@ -147,6 +149,9 @@ function loadFavorites(): string[] {
                           <span><span class="avatar" aria-hidden="true">{{ initials(m.host) }}</span>{{ m.host }}</span>
                           <span><app-meet-icon name="clock" />{{ m.duration }}</span>
                           <span><app-meet-icon name="users" />{{ m.participants }} participants</span>
+                          @if (attachmentCount(m.id); as files) {
+                            <span><app-meet-icon name="paperclip" />{{ files }} pièce(s) jointe(s)</span>
+                          }
                           @if (role() === 'manager' && m.meetingId && m.status !== 'ended') {
                             <button type="button" class="id" (click)="copyId(m.meetingId)" title="Copier l’identifiant">
                               {{ m.meetingId }} <app-meet-icon name="copy" />
@@ -172,29 +177,14 @@ function loadFavorites(): string[] {
                         @if (role() === 'manager' && m.status === 'live') {
                           <button type="button" class="btn btn-danger-soft" (click)="pendingEnd.set(m)">Terminer</button>
                         }
-                        <button type="button" class="btn btn-outline" [attr.aria-expanded]="expandedMeetingId() === m.id" (click)="toggleDetails(m.id)">
-                          {{ expandedMeetingId() === m.id ? 'Masquer' : 'Détails' }}
+                        <button type="button" class="btn btn-outline" [attr.aria-expanded]="expandedMeetingId() === m.id" aria-controls="meeting-details" (click)="toggleDetails(m.id)">
+                          Détails
                         </button>
                         @if (m.status === 'live') {
                           <button type="button" class="btn btn-primary join" (click)="openRoom(m)"><app-meet-icon name="camera" /> Rejoindre</button>
                         }
                       </div>
 
-                      @if (expandedMeetingId() === m.id) {
-                        <section class="details">
-                          <div>
-                            <span class="kicker">À propos</span>
-                            <p>{{ m.description || 'Aucune description n’a été ajoutée à cette réunion.' }}</p>
-                            @if (m.isRecurring) {
-                              <small>Récurrence : {{ cycleLabel(m.recurrenceCycle!) }}</small>
-                            }
-                          </div>
-                          <div>
-                            <span class="kicker">Tableau blanc et enregistrement</span>
-                            <p>Les fichiers associés apparaîtront ici lorsque la sauvegarde sera reliée à l’application.</p>
-                          </div>
-                        </section>
-                      }
                     </article>
                   }
                 </div>
@@ -244,6 +234,42 @@ function loadFavorites(): string[] {
           </aside>
         </div>
       </main>
+    }
+    @if (detailsMeeting(); as d) {
+      <div class="drawer-backdrop" (click)="expandedMeetingId.set(null)"></div>
+      <aside id="meeting-details" class="drawer" role="complementary" [attr.aria-label]="'Détails : ' + d.title">
+        <header class="drawer-head">
+          <div>
+            <span [class]="'badge ' + d.status"><i></i>{{ statusLabel(d.status) }}</span>
+            <h2>{{ d.title }}</h2>
+          </div>
+          <button type="button" class="icon" (click)="expandedMeetingId.set(null)" aria-label="Fermer les détails" title="Fermer (Échap)"><app-meet-icon name="close" /></button>
+        </header>
+        <div class="drawer-body">
+          <section class="drawer-info">
+            <span class="kicker">À propos</span>
+            <p>{{ d.description || 'Aucune description n’a été ajoutée à cette réunion.' }}</p>
+            <dl>
+              <div><dt><app-meet-icon name="users" /> Animateur</dt><dd>{{ d.host }}</dd></div>
+              <div><dt><app-meet-icon name="calendar" /> Date</dt><dd>{{ d.date }} · {{ d.time }}</dd></div>
+              <div><dt><app-meet-icon name="clock" /> Durée</dt><dd>{{ d.duration }}</dd></div>
+              <div><dt><app-meet-icon name="users" /> Participants</dt><dd>{{ d.participants }}</dd></div>
+              @if (d.isRecurring) {
+                <div><dt>↻ Récurrence</dt><dd>{{ cycleLabel(d.recurrenceCycle!) }}</dd></div>
+              }
+            </dl>
+            <div class="drawer-actions">
+              @if (d.status === 'live') {
+                <button type="button" class="btn btn-primary" (click)="openRoom(d)"><app-meet-icon name="camera" /> Rejoindre</button>
+              }
+              @if (role() === 'manager' && d.status !== 'ended') {
+                <button type="button" class="btn btn-outline" (click)="copyAccess(d)"><app-meet-icon name="copy" /> Copier l’invitation</button>
+              }
+            </div>
+          </section>
+          <app-meeting-attachments [meetingId]="d.id" [canModerate]="role() === 'manager' || role() === 'teacher'" />
+        </div>
+      </aside>
     }
     @if (pendingEnd(); as target) {
       <div class="backdrop" (click)="pendingEnd.set(null)">
@@ -334,9 +360,22 @@ function loadFavorites(): string[] {
       .icon:hover { background: var(--navy-soft); color: var(--navy); }
       .icon app-meet-icon { width: 14px; height: 14px; }
       .favorite.active { background: #fef3c7; color: #b45309; }
-      .details { display: grid; grid-column: 1 / -1; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--border-subtle); animation: card-in 180ms ease-out; }
-      .details p { margin: 3px 0 0; color: var(--ink-secondary); font-size: .69rem; line-height: 1.55; }
-      .details small { display: block; margin-top: 5px; color: var(--muted); font-size: .64rem; }
+      .meeting-card.is-open { border-color: var(--navy); box-shadow: 0 0 0 2px rgb(17 30 54 / 10%); }
+      .drawer-backdrop { position: fixed; z-index: 1300; inset: 0; background: rgb(11 20 38 / 22%); animation: fade-in 160ms ease-out; }
+      .drawer { position: fixed; z-index: 1310; top: 0; right: 0; bottom: 0; display: flex; width: min(100%, 400px); flex-direction: column; border-left: 1px solid var(--border); background: var(--surface); box-shadow: -16px 0 40px rgb(11 20 38 / 16%); animation: drawer-in 220ms ease-out; }
+      .drawer-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 14px 14px 10px; border-bottom: 1px solid var(--border); }
+      .drawer-head h2 { margin: 6px 0 0; font-size: .95rem; line-height: 1.35; }
+      .drawer-body { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 6px; overflow-y: auto; }
+      .drawer-info { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px 4px; }
+      .drawer-info p { margin: 0; color: var(--ink-secondary); font-size: .72rem; line-height: 1.55; }
+      .drawer dl { display: flex; flex-direction: column; gap: 5px; margin: 4px 0; }
+      .drawer dl div { display: flex; justify-content: space-between; gap: 10px; padding-bottom: 5px; border-bottom: 1px solid var(--border-subtle); font-size: .68rem; }
+      .drawer dt { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+      .drawer dt app-meet-icon { width: 12px; height: 12px; }
+      .drawer dd { margin: 0; font-weight: 650; text-align: right; }
+      .drawer-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+      .drawer app-meeting-attachments { flex: 0 0 auto; min-height: 260px; border-top: 1px solid var(--border-subtle); }
+      @keyframes drawer-in { from { transform: translateX(24px); opacity: 0; } }
       .meetings-list.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); }
       .grid .meeting-card { display: flex; flex-direction: column; align-items: stretch; gap: 9px; padding: 11px; }
       .grid .when { min-height: 0; flex-direction: row; justify-content: flex-start; align-items: baseline; gap: 8px; padding: 6px 9px; }
@@ -345,7 +384,6 @@ function loadFavorites(): string[] {
       .grid .actions { flex-wrap: wrap; margin-top: auto; padding-top: 8px; border-top: 1px solid var(--border-subtle); }
       .grid .favorite { margin-right: auto; }
       .grid .join { flex: 1 1 100%; min-height: 31px; }
-      .grid .details { grid-template-columns: minmax(0, 1fr); margin-top: 0; }
       .rail { position: sticky; top: 12px; display: flex; min-width: 0; flex-direction: column; gap: 10px; }
       .spotlight { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 14px; border-radius: 12px; background: linear-gradient(145deg, var(--navy-hover), var(--navy-deep)); color: #fff; box-shadow: 0 10px 24px rgb(11 20 38 / 20%); }
       .spotlight h2 { margin: 5px 0 0; font-size: .9rem; line-height: 1.35; }
@@ -392,8 +430,7 @@ function loadFavorites(): string[] {
         .actions { flex-wrap: wrap; }
         h3 { white-space: normal; }
         .description { white-space: normal; }
-        .details { grid-template-columns: minmax(0, 1fr); }
-      }
+        }
     `,
   ],
 })
@@ -401,6 +438,7 @@ export class MeetingsComponent implements OnDestroy {
   private readonly meetingModal = inject(MeetingModalService);
   private readonly service = inject(MeetingsService);
   private readonly auth = inject(AuthService);
+  private readonly attachments = inject(MeetingAttachmentsService);
   readonly role = this.auth.role;
 
   readonly meetings = this.service.meetings;
@@ -410,6 +448,7 @@ export class MeetingsComponent implements OnDestroy {
   readonly statusFilter = signal<MeetingFilter>('all');
   readonly expandedMeetingId = signal<string | null>(null);
   readonly activeMeeting = signal<Meeting | null>(null);
+  readonly detailsMeeting = computed(() => this.meetings().find((m) => m.id === this.expandedMeetingId()) ?? null);
   readonly pendingEnd = signal<Meeting | null>(null);
   readonly toast = signal('');
   readonly favorites = signal<string[]>(loadFavorites());
@@ -485,7 +524,8 @@ export class MeetingsComponent implements OnDestroy {
   onKey(event: KeyboardEvent): void {
     if (this.activeMeeting()) return;
     if (event.key === 'Escape') {
-      this.pendingEnd.set(null);
+      if (this.pendingEnd()) this.pendingEnd.set(null);
+      else this.expandedMeetingId.set(null);
       return;
     }
     if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || isTypingTarget(event.target) || this.pendingEnd()) return;
@@ -500,6 +540,10 @@ export class MeetingsComponent implements OnDestroy {
 
   setSort(event: Event): void {
     this.sort.set((event.target as HTMLSelectElement).value as SortMode);
+  }
+
+  attachmentCount(meetingId: string): number {
+    return this.attachments.count(meetingId);
   }
 
   initials(name: string): string {
@@ -569,6 +613,7 @@ export class MeetingsComponent implements OnDestroy {
 
   openRoom(meeting: Meeting): void {
     if (meeting.status !== 'live') return;
+    this.expandedMeetingId.set(null);
     this.activeMeeting.set(meeting);
   }
 
