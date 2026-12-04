@@ -25,8 +25,8 @@ import {
   writeStorage,
 } from './meetings-shared';
 
-type Tool = 'select' | 'pen' | 'marker' | 'eraser' | 'line' | 'arrow' | 'rect' | 'ellipse' | 'text' | 'note';
-type ShapeType = Exclude<Tool, 'select' | 'eraser'> | 'image';
+type Tool = 'select' | 'pan' | 'pen' | 'marker' | 'eraser' | 'line' | 'arrow' | 'rect' | 'ellipse' | 'text' | 'note';
+type ShapeType = Exclude<Tool, 'select' | 'pan' | 'eraser'> | 'image';
 type Background = 'dots' | 'grid' | 'blank';
 
 interface Point {
@@ -47,17 +47,33 @@ interface Shape {
 interface Board {
   pages: Shape[][];
   background: Background;
+  width?: number;
+  height?: number;
 }
 
 interface TextDraft {
+  id?: string;
   type: 'text' | 'note';
   point: Point;
   value: string;
 }
 
 /* Surface virtuelle fixe : le dessin reste intact quand la fenêtre change de taille. */
-const WIDTH = 1600;
-const HEIGHT = 1000;
+const DEFAULT_WIDTH = 1600;
+const DEFAULT_HEIGHT = 1000;
+const MIN_SIDE = 400;
+const MAX_SIDE = 4000;
+const SURFACE_GAP = 28;
+const PRESETS = [
+  { id: '16-10', label: 'Écran 16:10', width: 1600, height: 1000 },
+  { id: '16-9', label: 'Large 16:9', width: 1600, height: 900 },
+  { id: '4-3', label: 'Classique 4:3', width: 1600, height: 1200 },
+  { id: 'square', label: 'Carré', width: 1200, height: 1200 },
+  { id: 'a4-p', label: 'A4 portrait', width: 1240, height: 1754 },
+  { id: 'a4-l', label: 'A4 paysage', width: 1754, height: 1240 },
+];
+
+type Edge = 'e' | 's' | 'se';
 const NOTE_W = 240;
 const NOTE_H = 180;
 const HISTORY_LIMIT = 60;
@@ -92,8 +108,8 @@ const HISTORY_LIMIT = 60;
         </div>
       </header>
 
-      <div class="toolbar" role="toolbar" aria-label="Outils de dessin">
-        <div class="group">
+      <div class="workspace">
+        <div class="rail" role="toolbar" aria-label="Outils de dessin">
           @for (item of tools; track item.id) {
             <button type="button" class="icon-btn" [class.active]="tool() === item.id" [attr.aria-pressed]="tool() === item.id"
               [title]="item.label + ' (' + item.key + ')'" [attr.aria-label]="item.label" (click)="chooseTool(item.id)">
@@ -101,18 +117,33 @@ const HISTORY_LIMIT = 60;
             </button>
           }
         </div>
+        <div class="toolbar" aria-label="Options de dessin">
         <div class="group">
           @for (swatch of colors; track swatch.value) {
             <button type="button" class="swatch" [style.background]="swatch.value" [class.active]="color() === swatch.value"
-              [attr.aria-label]="swatch.label" [attr.aria-pressed]="color() === swatch.value" (click)="color.set(swatch.value)"></button>
+              [attr.aria-label]="swatch.label" [attr.aria-pressed]="color() === swatch.value" (click)="chooseColor(swatch.value)"></button>
           }
-          <input type="color" class="color-input" [value]="color()" (input)="color.set(inputValue($event))" aria-label="Couleur personnalisée" />
+          <input type="color" class="color-input" [value]="color()" (input)="color.set(inputValue($event))" (change)="chooseColor(inputValue($event))" aria-label="Couleur personnalisée" />
         </div>
         <label class="group size">
           <span>Épaisseur</span>
           <input type="range" min="2" max="18" [value]="size()" (input)="size.set(+inputValue($event))" />
           <output>{{ size() }}</output>
         </label>
+        <label class="group">
+          <span>Papier</span>
+          <select (change)="setPreset($event)" aria-label="Format du papier">
+            @for (preset of presets; track preset.id) {
+              <option [value]="preset.id" [selected]="presetId() === preset.id">{{ preset.label }}</option>
+            }
+            <option value="custom" disabled [selected]="presetId() === 'custom'">Personnalisé</option>
+          </select>
+        </label>
+        <div class="group dims">
+          <input type="number" min="400" max="4000" step="20" [value]="paperWidth()" (change)="setSide('width', $event)" aria-label="Largeur du papier" title="Largeur" />
+          <span>×</span>
+          <input type="number" min="400" max="4000" step="20" [value]="paperHeight()" (change)="setSide('height', $event)" aria-label="Hauteur du papier" title="Hauteur" />
+        </div>
         <label class="group">
           <span>Fond</span>
           <select [value]="background()" (change)="setBackground($event)">
@@ -121,24 +152,41 @@ const HISTORY_LIMIT = 60;
             <option value="blank">Uni</option>
           </select>
         </label>
+        @if (selectedId()) {
+          <div class="group selection">
+            <button type="button" class="btn btn-soft" (click)="duplicateSelected()" title="Dupliquer (Ctrl+D)" aria-label="Dupliquer"><app-meet-icon name="copy" /><span class="text">Dupliquer</span></button>
+            <button type="button" class="btn btn-danger-soft" (click)="deleteSelected()" title="Supprimer (Suppr)" aria-label="Supprimer"><app-meet-icon name="trash" /><span class="text">Supprimer</span></button>
+          </div>
+        }
       </div>
 
-      <div class="surface">
-        <div class="paper">
-          <canvas #canvas [class]="'tool-' + tool()" aria-label="Zone de dessin du tableau blanc"
-            (pointerdown)="pointerDown($event)" (pointermove)="pointerMove($event)"
-            (pointerup)="pointerUp()" (pointercancel)="pointerUp()"></canvas>
-          @if (textDraft(); as draft) {
-            <div class="text-editor" [style.left.%]="editorLeft(draft)" [style.top.%]="editorTop(draft)">
-              <textarea #editor rows="3" [value]="draft.value" (input)="updateDraft($event)" (keydown)="editorKey($event)"
-                [placeholder]="draft.type === 'note' ? 'Votre note…' : 'Votre texte…'" aria-label="Texte à ajouter"></textarea>
-              <div>
-                <button type="button" class="btn btn-outline" (click)="textDraft.set(null)">Annuler</button>
-                <button type="button" class="btn btn-primary" (click)="commitText()">Ajouter</button>
+      <div class="surface" #surface [class.pannable]="tool() === 'pan' || spaceDown()" [class.panning]="panning()"
+        (pointermove)="panMove($event)" (pointerup)="panEnd($event)" (pointercancel)="panEnd($event)"
+        (lostpointercapture)="panEnd($event)" (mousedown)="blockAutoscroll($event)">
+        <div class="sheet" (pointerdown)="sheetDown($event)">
+          <div class="paper" #paper>
+            <canvas #canvas [class]="canvasClass()" aria-label="Zone de dessin du tableau blanc"
+              (pointerdown)="pointerDown($event)" (pointermove)="pointerMove($event)"
+              (pointerup)="pointerUp()" (pointercancel)="pointerUp()" (dblclick)="editAt($event)"></canvas>
+            @if (textDraft(); as draft) {
+              <div class="text-editor" [style.left.%]="editorLeft(draft)" [style.top.%]="editorTop(draft)">
+                <textarea #editor rows="3" [value]="draft.value" (input)="updateDraft($event)" (keydown)="editorKey($event)"
+                  [placeholder]="draft.type === 'note' ? 'Votre note…' : 'Votre texte…'" aria-label="Texte à ajouter"></textarea>
+                <div>
+                  <button type="button" class="btn btn-outline" (click)="textDraft.set(null)">Annuler</button>
+                  <button type="button" class="btn btn-primary" (click)="commitText()">{{ draft.id ? 'Enregistrer' : 'Ajouter' }}</button>
+                </div>
               </div>
-            </div>
-          }
+            }
+            @for (handle of handles; track handle.edge) {
+              <button type="button" [class]="'handle handle-' + handle.edge" [attr.aria-label]="handle.label" [title]="handle.label + ' (glisser ou flèches)'"
+                (pointerdown)="resizeStart($event, handle.edge)" (pointermove)="resizeMove($event)" (pointerup)="resizeEnd()" (pointercancel)="resizeEnd()"
+                (keydown)="resizeKey($event, handle.edge)"></button>
+            }
+          </div>
         </div>
+      </div>
+
       </div>
 
       <footer class="board-footer">
@@ -153,49 +201,90 @@ const HISTORY_LIMIT = 60;
           }
         </div>
         <p role="status">{{ status() }}</p>
+        <div class="zoom" role="group" aria-label="Zoom">
+          <button type="button" class="page-btn" (click)="zoomBy(0.8)" aria-label="Zoom arrière" title="Zoom arrière">−</button>
+          <button type="button" class="page-btn fit" [class.active]="zoom() === 'fit'" (click)="fitZoom()" title="Ajuster à la fenêtre">{{ zoom() === 'fit' ? 'Ajusté' : percent() + ' %' }}</button>
+          <button type="button" class="page-btn" (click)="zoomBy(1.25)" aria-label="Zoom avant" title="Zoom avant">+</button>
+        </div>
       </footer>
     </div>
   `,
   styles: [
     MEETING_THEME,
     `
-      :host { height: 100%; min-height: 0; }
-      .board { display: flex; height: 100%; flex-direction: column; overflow: hidden; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
-      .board-header { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; background: linear-gradient(135deg, var(--navy-deep), var(--navy) 55%, var(--navy-hover)); color: #fff; }
+      :host { display: flex; min-height: 0; flex: 1; flex-direction: column; }
+      .board { display: flex; min-height: 0; flex: 1; flex-direction: column; overflow: hidden; border-radius: 12px; background: var(--surface); }
+      .board-header { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; background: linear-gradient(135deg, var(--navy-deep), var(--navy) 55%, var(--navy-hover)); color: #fff; }
       .board-header .kicker { color: rgb(255 255 255 / 65%); }
-      h2 { margin: 2px 0 0; font-size: .95rem; }
-      .header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+      h2 { margin: 1px 0 0; font-size: .82rem; }
+      .header-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
       .board-header .icon-btn { background: rgb(255 255 255 / 10%); color: #fff; }
       .board-header .btn-primary { background: #fff; color: var(--navy); }
-      .icon-btn { display: grid; width: 34px; height: 34px; place-items: center; padding: 0; border: 0; border-radius: 8px; background: var(--navy-soft); color: var(--navy); cursor: pointer; }
+      .icon-btn { display: grid; width: 28px; height: 28px; place-items: center; padding: 0; border: 0; border-radius: 7px; background: var(--navy-soft); color: var(--navy); cursor: pointer; }
       .icon-btn:hover:not(:disabled) { background: var(--navy-tint); }
       .board-header .icon-btn:hover:not(:disabled) { background: rgb(255 255 255 / 20%); }
       .icon-btn.active { background: var(--navy); color: #fff; }
       .icon-btn:disabled { opacity: .35; cursor: default; }
-      .toolbar { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
-      .group { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; color: var(--ink-secondary); font-size: .7rem; font-weight: 650; }
-      .swatch { width: 24px; height: 24px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px var(--border); cursor: pointer; }
+      .toolbar { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 6px 10px; border-bottom: 1px solid var(--border); }
+      .workspace { display: grid; min-height: 0; flex: 1; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+      .rail { display: grid; grid-row: 1 / -1; grid-template-columns: 28px; align-content: start; gap: 3px; padding: 6px; overflow-y: auto; border-right: 1px solid var(--border); background: #f8faff; }
+      .surface, .toolbar { grid-column: 2; min-width: 0; }
+      .selection { margin-left: auto; }
+      .selection .btn { min-height: 26px; }
+      .group { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; color: var(--ink-secondary); font-size: .66rem; font-weight: 650; }
+      .swatch { width: 18px; height: 18px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px var(--border); cursor: pointer; }
       .swatch.active { box-shadow: 0 0 0 2.5px var(--accent); }
-      .color-input { width: 30px; height: 28px; padding: 0; border: 0; background: none; cursor: pointer; }
-      .size input { width: 100px; accent-color: var(--navy); }
-      select { padding: 5px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--canvas); color: var(--navy); font: inherit; }
-      .surface { display: grid; min-height: 160px; flex: 1; place-items: center; margin: 10px; container-type: size; }
-      .board { background: var(--canvas) !important; overflow-y: auto; }
-      .toolbar, .board-footer { background: var(--surface); }
-      .paper { position: relative; width: min(100cqw, 160cqh); aspect-ratio: 16 / 10; }
-      canvas { display: block; width: 100%; height: 100%; border: 1px solid var(--border); border-radius: 10px; background: #fff; box-shadow: 0 8px 24px rgb(17 30 54 / 8%); touch-action: none; cursor: crosshair; }
+      .color-input { width: 24px; height: 22px; padding: 0; border: 0; background: none; cursor: pointer; }
+      .size input { width: 76px; accent-color: var(--navy); }
+      select { padding: 3px 6px; border: 1px solid var(--border); border-radius: 7px; background: var(--canvas); color: var(--navy); font: inherit; }
+      /* Zone défilante : la feuille est centrée si elle tient, sinon on peut la parcourir (molette, barres, outil Main, Espace + glisser). */
+      .surface { display: grid; min-height: 160px; flex: 1; margin: 6px; overflow: auto; overscroll-behavior: contain; border-radius: 8px; background: var(--canvas); scrollbar-width: auto; }
+      .sheet { margin: auto; padding: 14px; }
+      .surface.pannable, .surface.pannable .sheet { cursor: grab; }
+      .surface.panning, .surface.panning .sheet, .surface.panning canvas { cursor: grabbing !important; user-select: none; }
+      .paper { position: relative; }
+      canvas { display: block; width: 100%; height: 100%; border-radius: 4px; background: #fff; box-shadow: 0 0 0 1px var(--border), 0 6px 18px rgb(17 30 54 / 10%); touch-action: none; cursor: crosshair; }
+      .handle { position: absolute; z-index: 1; padding: 0; border: 2px solid #fff; background: var(--accent); box-shadow: 0 1px 5px rgb(11 20 38 / 35%); touch-action: none; }
+      .handle-e { top: 50%; right: -6px; width: 10px; height: 36px; margin-top: -18px; border-radius: 6px; cursor: ew-resize; }
+      .handle-s { bottom: -6px; left: 50%; width: 36px; height: 10px; margin-left: -18px; border-radius: 6px; cursor: ns-resize; }
+      .handle-se { right: -8px; bottom: -8px; width: 16px; height: 16px; border-radius: 50%; cursor: nwse-resize; }
+      .dims input { width: 60px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 7px; background: var(--canvas); color: var(--navy); font: inherit; }
+      .zoom { display: flex; gap: 4px; }
       canvas.tool-select { cursor: move; }
+      canvas.tool-pan { cursor: grab; }
       canvas.tool-eraser { cursor: cell; }
       canvas.tool-text, canvas.tool-note { cursor: text; }
       .text-editor { position: absolute; z-index: 2; width: min(240px, 70%); padding: 8px; border: 1px solid var(--border); border-radius: 10px; background: #fff; box-shadow: 0 14px 34px rgb(11 20 38 / 22%); }
       .text-editor textarea { width: 100%; resize: vertical; padding: 7px; border: 1px solid var(--border); border-radius: 7px; font: inherit; font-size: .78rem; }
       .text-editor div { display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; }
-      .board-footer { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 14px; border-top: 1px solid var(--border); }
+      .board-footer { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 10px; border-top: 1px solid var(--border); }
       .pages { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
-      .page-btn { min-width: 30px; height: 30px; border: 1px solid var(--border); border-radius: 8px; background: #fff; color: var(--navy); font: inherit; font-size: .72rem; font-weight: 700; cursor: pointer; }
+      .page-btn { min-width: 26px; height: 26px; border: 1px solid var(--border); border-radius: 7px; background: #fff; color: var(--navy); font: inherit; font-size: .66rem; font-weight: 700; cursor: pointer; }
       .page-btn.active { border-color: var(--navy); background: var(--navy); color: #fff; }
       .link-btn { border: 0; background: none; color: var(--danger); font: inherit; font-size: .68rem; cursor: pointer; }
-      .board-footer p { margin: 0; color: var(--muted); font-size: .68rem; }
+      .board-footer p { margin: 0 0 0 auto; color: var(--muted); font-size: .64rem; }
+      /* Petits écrans : barres compactes pour laisser la place au dessin. */
+      @media (max-height: 700px), (max-width: 600px) {
+        .board { overflow-y: auto; }
+        .kicker, .size span { display: none; }
+        .board-header { flex-wrap: nowrap; padding: 7px 10px; }
+        .toolbar { flex-wrap: nowrap; gap: 12px; padding: 7px 10px; overflow-x: auto; }
+        .group { flex: 0 0 auto; flex-wrap: nowrap; }
+        .surface { margin: 4px; }
+        .selection .text { display: none; }
+        .rail { grid-template-columns: repeat(2, 28px); padding: 5px; }
+        .board-footer { padding: 6px 10px; }
+      }
+      @media (max-width: 600px) {
+        .workspace { display: flex; flex-direction: column; }
+        .rail { display: flex; flex: 0 0 auto; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--border); }
+        .rail .icon-btn { flex: 0 0 30px; }
+        .board-footer p { display: none; }
+        h2 { display: none; }
+        .board-header { justify-content: flex-end; }
+        .header-actions { flex-wrap: nowrap; }
+        .header-actions .btn { padding: 0 10px; font-size: .7rem; }
+      }
     `,
   ],
 })
@@ -205,6 +294,8 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
   @Output() closed = new EventEmitter<void>();
 
   @ViewChild('canvas', { static: true }) private canvasRef!: ElementRef<HTMLCanvasElement>;
+  @ViewChild('surface', { static: true }) private surfaceRef!: ElementRef<HTMLElement>;
+  @ViewChild('paper', { static: true }) private paperRef!: ElementRef<HTMLElement>;
   @ViewChild('editor') set editorRef(ref: ElementRef<HTMLTextAreaElement> | undefined) {
     if (ref) setTimeout(() => ref.nativeElement.focus());
   }
@@ -212,7 +303,8 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
   private readonly service = inject(MeetingsService);
 
   readonly tools: { id: Tool; label: string; icon: IconName; key: string }[] = [
-    { id: 'select', label: 'Déplacer', icon: 'select', key: '1' },
+    { id: 'select', label: 'Sélectionner / déplacer', icon: 'select', key: '1' },
+    { id: 'pan', label: 'Main (parcourir la feuille)', icon: 'hand', key: 'h' },
     { id: 'pen', label: 'Stylo', icon: 'pen', key: '2' },
     { id: 'marker', label: 'Surligneur', icon: 'marker', key: '3' },
     { id: 'eraser', label: 'Gomme', icon: 'eraser', key: '4' },
@@ -242,6 +334,22 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
   readonly past = signal<Shape[][][]>([]);
   readonly future = signal<Shape[][][]>([]);
   readonly textDraft = signal<TextDraft | null>(null);
+  readonly selectedId = signal<string | null>(null);
+  readonly paperWidth = signal(DEFAULT_WIDTH);
+  readonly paperHeight = signal(DEFAULT_HEIGHT);
+  readonly zoom = signal<number | 'fit'>('fit');
+  readonly percent = signal(100);
+  readonly presetId = computed(
+    () => PRESETS.find((p) => p.width === this.paperWidth() && p.height === this.paperHeight())?.id ?? 'custom',
+  );
+  readonly presets = PRESETS;
+  readonly handles: { edge: Edge; label: string }[] = [
+    { edge: 'e', label: 'Redimensionner la largeur' },
+    { edge: 's', label: 'Redimensionner la hauteur' },
+    { edge: 'se', label: 'Redimensionner le papier' },
+  ];
+  private scale = 1;
+  private resizing: { edge: Edge; x: number; y: number; width: number; height: number; scale: number; factorX: number; factorY: number; wasFit: boolean } | null = null;
   readonly status = signal('Sauvegarde automatique sur cet appareil.');
 
   private current: Shape | null = null;
@@ -250,6 +358,10 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
   private pointerActive = false;
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private resizeObserver?: ResizeObserver;
+  readonly spaceDown = signal(false);
+  readonly panning = signal(false);
+  private pan: { id: number; x: number; y: number; left: number; top: number } | null = null;
+  private readonly wheelHandler = (event: WheelEvent): void => this.onWheel(event);
   private readonly images = new Map<string, HTMLImageElement>();
 
   private get storageKey(): string {
@@ -261,13 +373,16 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   ngAfterViewInit(): void {
-    this.resizeObserver = new ResizeObserver(() => this.resize());
-    this.resizeObserver.observe(this.canvasRef.nativeElement);
-    this.resize();
+    this.resizeObserver = new ResizeObserver(() => this.layout());
+    this.resizeObserver.observe(this.surfaceRef.nativeElement);
+    // Écouteur non passif : nécessaire pour intercepter Ctrl + molette (zoom) sans zoomer la page.
+    this.surfaceRef.nativeElement.addEventListener('wheel', this.wheelHandler, { passive: false });
+    this.layout();
   }
 
   ngOnDestroy(): void {
     this.resizeObserver?.disconnect();
+    this.surfaceRef.nativeElement.removeEventListener('wheel', this.wheelHandler);
     this.commitText();
     if (this.saveTimer) this.save();
   }
@@ -277,14 +392,46 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
     if (this.saveTimer) this.save();
   }
 
+  @HostListener('document:keyup', ['$event'])
+  onKeyUp(event: KeyboardEvent): void {
+    if (event.code === 'Space') this.spaceDown.set(false);
+  }
+
+  @HostListener('window:blur')
+  onBlur(): void {
+    this.spaceDown.set(false);
+  }
+
   @HostListener('document:keydown', ['$event'])
   onKey(event: KeyboardEvent): void {
     if (isTypingTarget(event.target)) return;
+    // Espace maintenu = main temporaire (comme dans la plupart des outils de dessin).
+    if (event.code === 'Space' && !(event.target instanceof HTMLButtonElement)) {
+      event.preventDefault();
+      this.spaceDown.set(true);
+      return;
+    }
+    if (!event.ctrlKey && !event.metaKey && (event.key === '+' || event.key === '=')) {
+      this.zoomBy(1.25);
+      return;
+    }
+    if (!event.ctrlKey && !event.metaKey && event.key === '-') {
+      this.zoomBy(0.8);
+      return;
+    }
+    if (this.selectedId() && (event.key === 'Delete' || event.key === 'Backspace')) {
+      event.preventDefault();
+      this.deleteSelected();
+      return;
+    }
     const key = event.key.toLowerCase();
     if (event.ctrlKey || event.metaKey) {
       if (key === 'z') {
         event.preventDefault();
         event.shiftKey ? this.redo() : this.undo();
+      } else if (key === 'd' && this.selectedId()) {
+        event.preventDefault();
+        this.duplicateSelected();
       } else if (key === 'y') {
         event.preventDefault();
         this.redo();
@@ -302,6 +449,62 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
   chooseTool(tool: Tool): void {
     this.commitText();
     this.tool.set(tool);
+    this.select(null);
+    if (tool === 'pan') this.status.set('Glissez pour parcourir la feuille. Ctrl + molette pour zoomer.');
+  }
+
+  canvasClass(): string {
+    return 'tool-' + (this.spaceDown() ? 'pan' : this.tool());
+  }
+
+  blockAutoscroll(event: MouseEvent): void {
+    // Évite le défilement automatique du navigateur au clic molette (réservé au déplacement de la vue).
+    if (event.button === 1) event.preventDefault();
+  }
+
+  /* ───── Déplacement de la vue ───── */
+
+  sheetDown(event: PointerEvent): void {
+    // Glisser sur le fond gris (hors feuille) déplace la vue, quel que soit l’outil.
+    if (event.target !== event.currentTarget || !event.isPrimary) return;
+    if (event.button !== 0 && event.button !== 1) return;
+    this.startPan(event);
+  }
+
+  private startPan(event: PointerEvent): void {
+    event.preventDefault();
+    const surface = this.surfaceRef.nativeElement;
+    try {
+      surface.setPointerCapture(event.pointerId);
+    } catch {
+      /* capture indisponible : le déplacement fonctionne tant que le pointeur reste sur la zone */
+    }
+    this.pan = { id: event.pointerId, x: event.clientX, y: event.clientY, left: surface.scrollLeft, top: surface.scrollTop };
+    this.panning.set(true);
+  }
+
+  panMove(event: PointerEvent): void {
+    const pan = this.pan;
+    if (!pan || event.pointerId !== pan.id) return;
+    const surface = this.surfaceRef.nativeElement;
+    surface.scrollLeft = pan.left - (event.clientX - pan.x);
+    surface.scrollTop = pan.top - (event.clientY - pan.y);
+  }
+
+  panEnd(event: PointerEvent): void {
+    if (!this.pan || event.pointerId !== this.pan.id) return;
+    const surface = this.surfaceRef.nativeElement;
+    if (surface.hasPointerCapture(event.pointerId)) surface.releasePointerCapture(event.pointerId);
+    this.pan = null;
+    this.panning.set(false);
+  }
+
+  private onWheel(event: WheelEvent): void {
+    // Sans Ctrl : défilement natif (molette, Maj + molette, pavé tactile). Avec Ctrl / pincement : zoom.
+    if (!event.ctrlKey && !event.metaKey) return;
+    event.preventDefault();
+    const raw = Math.exp(-event.deltaY * (event.deltaMode === 1 ? 0.05 : 0.0025));
+    this.zoomAt(Math.min(2, Math.max(0.5, raw)), event.clientX, event.clientY);
   }
 
   setBackground(event: Event): void {
@@ -311,7 +514,13 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   pointerDown(event: PointerEvent): void {
-    if (!event.isPrimary || event.button !== 0) return;
+    if (!event.isPrimary) return;
+    const wantsPan = event.button === 1 || (event.button === 0 && (this.tool() === 'pan' || this.spaceDown()));
+    if (wantsPan) {
+      this.startPan(event);
+      return;
+    }
+    if (event.button !== 0) return;
     event.preventDefault();
     if (this.textDraft()) {
       this.commitText();
@@ -319,6 +528,7 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
     }
     const point = this.toPoint(event);
     const tool = this.tool();
+    if (tool === 'pan') return;
     if (tool === 'text' || tool === 'note') {
       this.textDraft.set({ type: tool, point, value: '' });
       return;
@@ -332,6 +542,7 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
       const hit = this.hitTest(point);
       this.current = hit;
       this.dragFrom = hit ? point : null;
+      this.select(hit?.id ?? null);
     } else {
       const freehand = tool === 'pen' || tool === 'marker';
       this.current = {
@@ -365,7 +576,7 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
     } else if (tool === 'pen' || tool === 'marker') {
       this.current.points.push(point);
     } else {
-      this.current.points[1] = point;
+      this.current.points[1] = event.shiftKey ? this.constrain(this.current, point) : point;
     }
     this.render();
   }
@@ -409,6 +620,16 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
     if (!draft) return;
     this.textDraft.set(null);
     const text = draft.value.trim();
+    if (draft.id) {
+      const original = this.shapes().find((shape) => shape.id === draft.id);
+      if (!original || original.text === text) return;
+      this.change(
+        text
+          ? this.shapes().map((shape) => (shape.id === draft.id ? { ...shape, text } : shape))
+          : this.shapes().filter((shape) => shape.id !== draft.id),
+      );
+      return;
+    }
     if (!text) return;
     this.change([
       ...this.shapes(),
@@ -416,12 +637,41 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
     ]);
   }
 
+  editAt(event: MouseEvent): void {
+    if (this.tool() !== 'select') return;
+    const shape = this.hitTest(this.toPoint(event));
+    if (!shape || (shape.type !== 'text' && shape.type !== 'note')) return;
+    this.textDraft.set({ id: shape.id, type: shape.type, point: shape.points[0], value: shape.text ?? '' });
+  }
+
+  chooseColor(value: string): void {
+    this.color.set(value);
+    const id = this.selectedId();
+    if (!id) return;
+    this.change(this.shapes().map((shape) => (shape.id === id ? { ...shape, color: value } : shape)));
+  }
+
+  deleteSelected(): void {
+    const id = this.selectedId();
+    if (!id || this.pointerActive) return;
+    this.selectedId.set(null);
+    this.change(this.shapes().filter((shape) => shape.id !== id));
+  }
+
+  duplicateSelected(): void {
+    const source = this.shapes().find((shape) => shape.id === this.selectedId());
+    if (!source || this.pointerActive) return;
+    const copy: Shape = { ...source, id: this.newId(), points: source.points.map((p) => ({ x: p.x + 30, y: p.y + 30 })) };
+    this.selectedId.set(copy.id);
+    this.change([...this.shapes(), copy]);
+  }
+
   editorLeft(draft: TextDraft): number {
-    return Math.min((draft.point.x / WIDTH) * 100, 68);
+    return Math.min((draft.point.x / this.paperWidth()) * 100, 60);
   }
 
   editorTop(draft: TextDraft): number {
-    return Math.min((draft.point.y / HEIGHT) * 100, 62);
+    return Math.min((draft.point.y / this.paperHeight()) * 100, 55);
   }
 
   undo(): void {
@@ -442,6 +692,7 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
 
   clearPage(): void {
     this.textDraft.set(null);
+    this.selectedId.set(null);
     this.change([]);
     this.status.set('Page effacée. Ctrl+Z pour la récupérer.');
   }
@@ -455,6 +706,7 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   deletePage(): void {
+    this.selectedId.set(null);
     this.textDraft.set(null);
     this.remember(this.pages());
     this.pages.update((pages) => pages.filter((_, i) => i !== this.pageIndex()));
@@ -464,6 +716,7 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
 
   goToPage(index: number): void {
     this.commitText();
+    this.selectedId.set(null);
     this.pageIndex.set(index);
     this.render();
   }
@@ -496,6 +749,7 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   private restore(state: Shape[][]): void {
+    this.selectedId.set(null);
     this.textDraft.set(null);
     this.pages.set(state);
     this.pageIndex.set(Math.min(this.pageIndex(), state.length - 1));
@@ -521,7 +775,7 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
     switch (shape.type) {
       case 'image':
         // La gomme ne doit pas supprimer d’un coup tout un ancien tableau importé.
-        return this.tool() === 'select' && inside(a.x, a.y, WIDTH, HEIGHT);
+        return this.tool() === 'select' && inside(a.x, a.y, DEFAULT_WIDTH, DEFAULT_HEIGHT);
       case 'note':
         return inside(a.x, a.y, NOTE_W, NOTE_H);
       case 'text': {
@@ -550,46 +804,215 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
     return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
   }
 
-  private toPoint(event: PointerEvent): Point {
+  private toPoint(event: MouseEvent): Point {
     const rect = this.canvasRef.nativeElement.getBoundingClientRect();
     return {
-      x: ((event.clientX - rect.left) / rect.width) * WIDTH,
-      y: ((event.clientY - rect.top) / rect.height) * HEIGHT,
+      x: ((event.clientX - rect.left) / rect.width) * this.paperWidth(),
+      y: ((event.clientY - rect.top) / rect.height) * this.paperHeight(),
     };
   }
 
-  private resize(): void {
+  /** Calcule la taille affichée du papier selon l’espace disponible et le zoom. */
+  private layout(): void {
     const canvas = this.canvasRef.nativeElement;
-    const rect = canvas.getBoundingClientRect();
-    if (!rect.width) return;
-    const ratio = window.devicePixelRatio || 1;
-    canvas.width = Math.round(rect.width * ratio);
-    canvas.height = Math.round(rect.height * ratio);
+    const surface = this.surfaceRef.nativeElement;
+    if (!surface.clientWidth || !surface.clientHeight) return;
+    const width = this.paperWidth();
+    const height = this.paperHeight();
+    const zoom = this.zoom();
+    const fit = Math.min((surface.clientWidth - SURFACE_GAP) / width, (surface.clientHeight - SURFACE_GAP) / height);
+    this.scale = Math.max(0.05, zoom === 'fit' ? fit : zoom);
+    this.percent.set(Math.round(this.scale * 100));
+    const cssWidth = width * this.scale;
+    const cssHeight = height * this.scale;
+    const paper = this.paperRef.nativeElement;
+    paper.style.width = cssWidth + 'px';
+    paper.style.height = cssHeight + 'px';
+    // Limite la mémoire du canvas lorsque le zoom est élevé.
+    const ratio = Math.min(window.devicePixelRatio || 1, 4096 / Math.max(cssWidth, cssHeight));
+    canvas.width = Math.max(1, Math.round(cssWidth * ratio));
+    canvas.height = Math.max(1, Math.round(cssHeight * ratio));
     this.render();
+  }
+
+  setPreset(event: Event): void {
+    const preset = PRESETS.find((p) => p.id === (event.target as HTMLSelectElement).value);
+    if (!preset) return;
+    this.zoom.set('fit');
+    this.setPaper(preset.width, preset.height);
+    this.queueSave();
+  }
+
+  setSide(side: 'width' | 'height', event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const value = Number(input.value);
+    if (input.value && Number.isFinite(value)) {
+      this.setPaper(side === 'width' ? value : this.paperWidth(), side === 'height' ? value : this.paperHeight());
+      this.queueSave();
+    }
+    input.value = String(side === 'width' ? this.paperWidth() : this.paperHeight());
+  }
+
+  zoomBy(factor: number): void {
+    this.commitText();
+    this.zoomAt(factor);
+  }
+
+  /** Zoome en gardant fixe le point de la feuille situé sous (clientX, clientY), ou le centre de la zone. */
+  private zoomAt(factor: number, clientX?: number, clientY?: number): void {
+    const surface = this.surfaceRef.nativeElement;
+    const box = surface.getBoundingClientRect();
+    const x = clientX ?? box.left + box.width / 2;
+    const y = clientY ?? box.top + box.height / 2;
+    const before = this.paperRef.nativeElement.getBoundingClientRect();
+    const fx = before.width ? (x - before.left) / before.width : 0.5;
+    const fy = before.height ? (y - before.top) / before.height : 0.5;
+    this.zoom.set(Math.min(3, Math.max(0.1, this.scale * factor)));
+    this.layout();
+    const after = this.paperRef.nativeElement.getBoundingClientRect();
+    surface.scrollLeft += after.left + fx * after.width - x;
+    surface.scrollTop += after.top + fy * after.height - y;
+  }
+
+  fitZoom(): void {
+    this.zoom.set('fit');
+    this.layout();
+  }
+
+  resizeStart(event: PointerEvent, edge: Edge): void {
+    if (!event.isPrimary || event.button !== 0) return;
+    event.preventDefault();
+    this.commitText();
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    const surface = this.surfaceRef.nativeElement;
+    // Papier centré : le bord ne bouge que de la moitié du changement de taille.
+    this.resizing = {
+      edge,
+      x: event.clientX,
+      y: event.clientY,
+      width: this.paperWidth(),
+      height: this.paperHeight(),
+      scale: this.scale,
+      factorX: this.paperWidth() * this.scale < surface.clientWidth - SURFACE_GAP ? 2 : 1,
+      factorY: this.paperHeight() * this.scale < surface.clientHeight - SURFACE_GAP ? 2 : 1,
+      wasFit: this.zoom() === 'fit',
+    };
+    // L’échelle reste figée pendant le glissement pour suivre le pointeur.
+    this.zoom.set(this.scale);
+  }
+
+  resizeMove(event: PointerEvent): void {
+    const start = this.resizing;
+    if (!start) return;
+    const dx = ((event.clientX - start.x) * start.factorX) / start.scale;
+    const dy = ((event.clientY - start.y) * start.factorY) / start.scale;
+    this.setPaper(
+      start.edge === 's' ? start.width : start.width + dx,
+      start.edge === 'e' ? start.height : start.height + dy,
+    );
+  }
+
+  resizeEnd(): void {
+    if (!this.resizing) return;
+    if (this.resizing.wasFit) this.zoom.set('fit');
+    this.resizing = null;
+    this.layout();
+    this.queueSave();
+  }
+
+  resizeKey(event: KeyboardEvent, edge: Edge): void {
+    const dx = event.key === 'ArrowRight' ? 100 : event.key === 'ArrowLeft' ? -100 : 0;
+    const dy = event.key === 'ArrowDown' ? 100 : event.key === 'ArrowUp' ? -100 : 0;
+    if (!dx && !dy) return;
+    event.preventDefault();
+    this.setPaper(this.paperWidth() + (edge === 's' ? 0 : dx), this.paperHeight() + (edge === 'e' ? 0 : dy));
+    this.queueSave();
+  }
+
+  private setPaper(width: number, height: number): void {
+    this.paperWidth.set(this.clampSide(width));
+    this.paperHeight.set(this.clampSide(height));
+    this.layout();
+  }
+
+  private clampSide(value: number): number {
+    return Math.min(MAX_SIDE, Math.max(MIN_SIDE, Math.round(value)));
   }
 
   private render(): void {
     const canvas = this.canvasRef?.nativeElement;
     const context = canvas?.getContext('2d');
     if (!canvas || !context) return;
-    context.setTransform(canvas.width / WIDTH, 0, 0, canvas.height / HEIGHT, 0, 0);
+    context.setTransform(canvas.width / this.paperWidth(), 0, 0, canvas.height / this.paperHeight(), 0, 0);
     const draft = this.current && this.tool() !== 'select' ? [this.current] : [];
     this.paint(context, [...this.shapes(), ...draft]);
+    // Le cadre de sélection n’apparaît qu’à l’écran, jamais dans l’export.
+    const selected = this.shapes().find((shape) => shape.id === this.selectedId());
+    if (selected) this.paintSelection(context, selected);
   }
 
-  private snapshot(shapes: Shape[]): string {
+  private select(id: string | null): void {
+    this.selectedId.set(id);
+    this.render();
+  }
+
+  private paintSelection(context: CanvasRenderingContext2D, shape: Shape): void {
+    let xs = shape.points.map((p) => p.x);
+    let ys = shape.points.map((p) => p.y);
+    const [a] = shape.points;
+    if (shape.type === 'note') {
+      xs = [a.x, a.x + NOTE_W];
+      ys = [a.y, a.y + NOTE_H];
+    } else if (shape.type === 'text') {
+      const font = 18 + shape.size * 2;
+      const lines = (shape.text ?? '').split('\n');
+      context.font = '600 ' + font + 'px system-ui, sans-serif';
+      xs = [a.x, a.x + Math.max(...lines.map((line) => context.measureText(line).width))];
+      ys = [a.y, a.y + lines.length * font * 1.3];
+    } else if (shape.type === 'image') {
+      xs = [0, DEFAULT_WIDTH];
+      ys = [0, DEFAULT_HEIGHT];
+    }
+    const pad = 12;
+    const x = Math.min(...xs) - pad;
+    const y = Math.min(...ys) - pad;
+    context.save();
+    context.strokeStyle = '#3b82f6';
+    context.lineWidth = 3;
+    context.setLineDash([10, 8]);
+    context.strokeRect(x, y, Math.max(...xs) + pad - x, Math.max(...ys) + pad - y);
+    context.restore();
+  }
+
+  private constrain(shape: Shape, point: Point): Point {
+    const start = shape.points[0];
+    const dx = point.x - start.x;
+    const dy = point.y - start.y;
+    if (shape.type === 'rect' || shape.type === 'ellipse') {
+      const side = Math.max(Math.abs(dx), Math.abs(dy));
+      return { x: start.x + side * (Math.sign(dx) || 1), y: start.y + side * (Math.sign(dy) || 1) };
+    }
+    const step = Math.PI / 4;
+    const angle = Math.round(Math.atan2(dy, dx) / step) * step;
+    const length = Math.hypot(dx, dy);
+    return { x: start.x + length * Math.cos(angle), y: start.y + length * Math.sin(angle) };
+  }
+
+  private snapshot(shapes: Shape[], maxSide = MAX_SIDE): string {
+    const ratio = Math.min(1, maxSide / Math.max(this.paperWidth(), this.paperHeight()));
     const canvas = document.createElement('canvas');
-    canvas.width = WIDTH;
-    canvas.height = HEIGHT;
+    canvas.width = Math.round(this.paperWidth() * ratio);
+    canvas.height = Math.round(this.paperHeight() * ratio);
     const context = canvas.getContext('2d');
     if (!context) throw new Error('Canvas indisponible');
+    context.scale(ratio, ratio);
     this.paint(context, shapes);
     return canvas.toDataURL('image/png');
   }
 
   private paint(context: CanvasRenderingContext2D, shapes: Shape[]): void {
     context.fillStyle = '#fff';
-    context.fillRect(0, 0, WIDTH, HEIGHT);
+    context.fillRect(0, 0, this.paperWidth(), this.paperHeight());
     this.paintBackground(context);
     for (const shape of shapes) this.paintShape(context, shape);
   }
@@ -601,18 +1024,18 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
     context.strokeStyle = '#edf1f7';
     context.lineWidth = 1;
     context.beginPath();
-    for (let x = 40; x < WIDTH; x += 40) {
+    for (let x = 40; x < this.paperWidth(); x += 40) {
       if (kind === 'grid') {
         context.moveTo(x, 0);
-        context.lineTo(x, HEIGHT);
+        context.lineTo(x, this.paperHeight());
       } else {
-        for (let y = 40; y < HEIGHT; y += 40) context.fillRect(x - 1.5, y - 1.5, 3, 3);
+        for (let y = 40; y < this.paperHeight(); y += 40) context.fillRect(x - 1.5, y - 1.5, 3, 3);
       }
     }
     if (kind === 'grid') {
-      for (let y = 40; y < HEIGHT; y += 40) {
+      for (let y = 40; y < this.paperHeight(); y += 40) {
         context.moveTo(0, y);
-        context.lineTo(WIDTH, y);
+        context.lineTo(this.paperWidth(), y);
       }
       context.stroke();
     }
@@ -686,7 +1109,7 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
       case 'image': {
         const image = this.image(shape.src ?? '');
         if (image.complete && image.naturalWidth) {
-          const scale = Math.min(WIDTH / image.naturalWidth, HEIGHT / image.naturalHeight);
+          const scale = Math.min(DEFAULT_WIDTH / image.naturalWidth, DEFAULT_HEIGHT / image.naturalHeight);
           context.drawImage(image, a.x, a.y, image.naturalWidth * scale, image.naturalHeight * scale);
         }
         break;
@@ -736,6 +1159,8 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
         if (valid) {
           this.pages.set(board.pages);
           this.background.set(board.background ?? 'dots');
+          this.paperWidth.set(this.clampSide(Number(board.width) || DEFAULT_WIDTH));
+          this.paperHeight.set(this.clampSide(Number(board.height) || DEFAULT_HEIGHT));
           this.status.set('Dernière version restaurée.');
           return;
         }
@@ -759,13 +1184,18 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
   private save(): void {
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = null;
-    const board: Board = { pages: this.pages(), background: this.background() };
+    const board: Board = {
+      pages: this.pages(),
+      background: this.background(),
+      width: this.paperWidth(),
+      height: this.paperHeight(),
+    };
     let saved = writeStorage(this.storageKey, JSON.stringify(board));
     try {
       // Aperçu PNG conservé via le service existant.
       const filled = this.shapes().length ? this.shapes() : this.pages().find((page) => page.length);
       const synced = filled
-        ? this.service.saveWhiteboard(this.meetingId, this.snapshot(filled))
+        ? this.service.saveWhiteboard(this.meetingId, this.snapshot(filled, DEFAULT_WIDTH))
         : this.service.clearWhiteboard(this.meetingId);
       saved = saved && synced;
     } catch {

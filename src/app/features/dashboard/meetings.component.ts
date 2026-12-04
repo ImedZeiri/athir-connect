@@ -1,4 +1,13 @@
-import { Component, computed, HostListener, inject, OnDestroy, signal } from '@angular/core';
+import {
+  Component,
+  computed,
+  ElementRef,
+  HostListener,
+  inject,
+  OnDestroy,
+  signal,
+  ViewChild,
+} from '@angular/core';
 import { AuthService } from '../../core/services/auth.service';
 import { MeetingModalService } from '../../core/services/meeting-modal.service';
 import {
@@ -8,6 +17,7 @@ import {
 } from '../../core/services/meetings.service';
 import { MeetingRoomComponent } from './meeting-room.component';
 import {
+  isTypingTarget,
   MEETING_THEME,
   MeetIconComponent,
   readStorage,
@@ -16,9 +26,12 @@ import {
 
 type MeetingFilter = 'all' | 'live' | 'upcoming' | 'ended';
 type ViewMode = 'grid' | 'list';
+type SortMode = 'status' | 'title';
 
 const FAVORITES_KEY = 'athir.meetings.favorites';
 const VIEW_KEY = 'athir.meetings.view';
+
+const STATUS_ORDER: Record<Meeting['status'], number> = { live: 0, upcoming: 1, ended: 2 };
 
 function loadFavorites(): string[] {
   try {
@@ -40,7 +53,6 @@ function loadFavorites(): string[] {
       <main class="page-wrap">
         <header class="page-header">
           <div class="heading-copy">
-            <span class="kicker">Athir Connect <span class="eyebrow-dash"></span> Espace sessions</span>
             <h1>Réunions</h1>
             <p>
               @switch (role()) {
@@ -56,240 +68,181 @@ function loadFavorites(): string[] {
               }
             </p>
           </div>
-          @if (role() === 'manager') {
-            <button type="button" class="btn new-meeting" (click)="openCreate($event)">
-              <app-meet-icon name="plus" /> Nouvelle réunion
-            </button>
-          }
-        </header>
-
-        @if (spotlight(); as next) {
-          <section class="spotlight" aria-label="Réunion à la une">
-            <div>
-              <span class="spot-tag" [class.live]="next.status === 'live'">{{ next.status === 'live' ? 'En direct maintenant' : 'Prochaine réunion' }}</span>
-              <h2>{{ next.title }}</h2>
-              <p>{{ next.host }} · {{ next.date }} · {{ next.time }} · {{ next.duration }}</p>
-            </div>
-            @if (next.status === 'live') {
-              <button type="button" class="btn btn-soft" (click)="openRoom(next)"><app-meet-icon name="camera" /> Rejoindre</button>
-            } @else {
-              <button type="button" class="btn btn-soft" (click)="showDetails(next.id)">Voir les détails</button>
-            }
-          </section>
-        }
-
-        <section class="stats-grid" aria-label="Résumé des réunions">
-          <button type="button" class="stat-card" [class.active]="statusFilter() === 'live'" [attr.aria-pressed]="statusFilter() === 'live'" (click)="setFilter(statusFilter() === 'live' ? 'all' : 'live')">
-            <span class="stat-icon live-icon"><app-meet-icon name="camera" /></span>
-            <span class="stat-label">En direct</span>
-            <strong>{{ countStatus('live') }}</strong>
-            <small>Sessions ouvertes</small>
-          </button>
-          <button type="button" class="stat-card" [class.active]="statusFilter() === 'upcoming'" [attr.aria-pressed]="statusFilter() === 'upcoming'" (click)="setFilter(statusFilter() === 'upcoming' ? 'all' : 'upcoming')">
-            <span class="stat-icon upcoming-icon"><app-meet-icon name="clock" /></span>
-            <span class="stat-label">À venir</span>
-            <strong>{{ countStatus('upcoming') }}</strong>
-            <small>Sessions planifiées</small>
-          </button>
-          <button type="button" class="stat-card" [class.active]="statusFilter() === 'ended'" [attr.aria-pressed]="statusFilter() === 'ended'" (click)="setFilter(statusFilter() === 'ended' ? 'all' : 'ended')">
-            <span class="stat-icon ended-icon"><app-meet-icon name="calendar" /></span>
-            <span class="stat-label">Terminées</span>
-            <strong>{{ countStatus('ended') }}</strong>
-            <small>Dans votre historique</small>
-          </button>
-        </section>
-
-        <section class="meetings-section">
-          <div class="section-heading">
-            <div>
-              <span class="kicker">VOTRE ACTIVITÉ</span>
-              <h2>
-                Toutes les réunions
-                <span>{{ displayedMeetings().length }}</span>
-              </h2>
-            </div>
+          <div class="header-tools">
             <label class="search-box">
               <app-meet-icon name="search" />
-              <input
-                type="search"
-                [value]="searchTerm()"
-                (input)="setSearch($event)"
-                id="meetings-search"
-                placeholder="Rechercher une réunion  ( / )"
-                aria-label="Rechercher une réunion"
-              />
+              <input #search type="search" [value]="searchTerm()" (input)="setSearch($event)"
+                placeholder="Rechercher une réunion" aria-label="Rechercher une réunion" />
               @if (searchTerm()) {
-                <button
-                  type="button"
-                  (click)="searchTerm.set('')"
-                  aria-label="Effacer la recherche"
-                >
-                  ×
-                </button>
+                <button type="button" (click)="searchTerm.set('')" aria-label="Effacer la recherche"><app-meet-icon name="close" /></button>
+              } @else {
+                <kbd>/</kbd>
               }
             </label>
-          </div>
-
-          <div class="tools-row sticky-tools">
-            <div class="filter-row" role="group" aria-label="Filtrer les réunions">
-              @for (filter of filters; track filter.id) {
-                <button type="button" class="filter-chip" [class.active]="statusFilter() === filter.id"
-                  [attr.aria-pressed]="statusFilter() === filter.id" (click)="setFilter(filter.id)">
-                  {{ filter.label }} <span>{{ countStatus(filter.id) }}</span>
-                </button>
-              }
-              <button type="button" class="filter-chip" [class.active]="favoritesOnly()" [attr.aria-pressed]="favoritesOnly()"
-                (click)="favoritesOnly.set(!favoritesOnly())">
-                <app-meet-icon name="star" /> Favoris
+            @if (role() === 'manager') {
+              <button type="button" class="btn btn-primary new-meeting" (click)="openCreate($event)">
+                <app-meet-icon name="plus" /> Nouvelle réunion
               </button>
-            </div>
+            }
+          </div>
+        </header>
+
+        <div class="tools-row">
+          <div class="tabs" role="group" aria-label="Filtrer les réunions">
+            @for (filter of filters; track filter.id) {
+              <button type="button" [class.active]="statusFilter() === filter.id" [attr.aria-pressed]="statusFilter() === filter.id" (click)="setFilter(filter.id)">
+                {{ filter.label }} <span>{{ countStatus(filter.id) }}</span>
+              </button>
+            }
+          </div>
+          <div class="view-tools">
+            <button type="button" class="chip" [class.active]="favoritesOnly()" [attr.aria-pressed]="favoritesOnly()" (click)="favoritesOnly.set(!favoritesOnly())">
+              <app-meet-icon name="star" /> Favoris
+            </button>
+            <select (change)="setSort($event)" aria-label="Trier les réunions">
+              <option value="status" [selected]="sort() === 'status'">Trier : statut</option>
+              <option value="title" [selected]="sort() === 'title'">Trier : titre</option>
+            </select>
             <div class="view-switch" role="group" aria-label="Affichage">
-              <button type="button" [class.active]="view() === 'grid'" (click)="setView('grid')" aria-label="Affichage en grille"><app-meet-icon name="grid" /></button>
-              <button type="button" [class.active]="view() === 'list'" (click)="setView('list')" aria-label="Affichage en liste"><app-meet-icon name="list" /></button>
+              <button type="button" [class.active]="view() === 'list'" [attr.aria-pressed]="view() === 'list'" (click)="setView('list')" aria-label="Affichage en liste"><app-meet-icon name="list" /></button>
+              <button type="button" [class.active]="view() === 'grid'" [attr.aria-pressed]="view() === 'grid'" (click)="setView('grid')" aria-label="Affichage en grille"><app-meet-icon name="grid" /></button>
             </div>
           </div>
+        </div>
 
-          @if (displayedMeetings().length) {
-            <div class="meetings-list" [class.single]="view() === 'list'">
-              @for (m of displayedMeetings(); track m.id) {
-                <article
-                  [attr.id]="'meeting-' + m.id"
-                  class="meeting-card"
-                  [class.is-live]="m.status === 'live'"
-                  [class.is-joined]="joinedId() === m.id"
-                >
-                  <div
-                    class="card-accent"
-                    [class.live-accent]="m.status === 'live'"
-                  ></div>
-                  <div class="card-content">
-                    <div class="card-topline">
-                      <span
-                        class="status-badge"
-                        [class.live]="m.status === 'live'"
-                        [class.upcoming]="m.status === 'upcoming'"
-                        [class.ended]="m.status === 'ended'"
-                      >
-                        <span class="status-dot"></span
-                        >{{ statusLabel(m.status) }}
-                      </span>
-                      @if (m.isRecurring) {
-                        <span class="recurrence-tag"
-                          >↻ {{ cycleLabel(m.recurrenceCycle!) }}</span
-                        >
-                      }
-                      @if (joinedId() === m.id) {
-                        <span class="joined-tag">Vous avez rejoint</span>
-                      }
-                      <button type="button" class="favorite" [class.active]="favorites().includes(m.id)"
-                        [attr.aria-pressed]="favorites().includes(m.id)" [attr.aria-label]="'Favori : ' + m.title"
-                        (click)="toggleFavorite(m.id)">
-                        <app-meet-icon name="star" />
-                      </button>
-                    </div>
-                    <div class="card-main">
-                      <div class="meeting-info">
-                        <h3>{{ m.title }}</h3>
-                        <p>
-                          Animé par <strong>{{ m.host }}</strong>
-                        </p>
+        <div class="content">
+          <section class="meetings-section" aria-label="Liste des réunions">
+            @if (isFiltered()) {
+              <p class="results" role="status">
+                {{ displayedMeetings().length }} résultat(s)
+                <button type="button" (click)="resetFilters()">Tout afficher</button>
+              </p>
+            }
+
+            @for (group of groups(); track group.id) {
+              <div class="group">
+                @if (group.label) {
+                  <h2 [class]="'group-title ' + group.id">{{ group.label }} <span>{{ group.items.length }}</span></h2>
+                }
+                <div class="meetings-list" [class.grid]="view() === 'grid'">
+                  @for (m of group.items; track m.id) {
+                    <article [attr.id]="'meeting-' + m.id" [class]="'meeting-card ' + m.status" [class.is-joined]="joinedId() === m.id">
+                      <div class="when">
+                        <strong>{{ m.time }}</strong>
+                        <small>{{ m.date }}</small>
+                      </div>
+
+                      <div class="info">
+                        <div class="title-line">
+                          <h3 [title]="m.title">{{ m.title }}</h3>
+                          <span [class]="'badge ' + m.status"><i></i>{{ statusLabel(m.status) }}</span>
+                          @if (m.isRecurring) {
+                            <span class="badge">↻ {{ cycleLabel(m.recurrenceCycle!) }}</span>
+                          }
+                          @if (joinedId() === m.id) {
+                            <span class="badge">Vous avez rejoint</span>
+                          }
+                        </div>
+                        <div class="meta">
+                          <span><span class="avatar" aria-hidden="true">{{ initials(m.host) }}</span>{{ m.host }}</span>
+                          <span><app-meet-icon name="clock" />{{ m.duration }}</span>
+                          <span><app-meet-icon name="users" />{{ m.participants }} participants</span>
+                          @if (role() === 'manager' && m.meetingId && m.status !== 'ended') {
+                            <button type="button" class="id" (click)="copyId(m.meetingId)" title="Copier l’identifiant">
+                              {{ m.meetingId }} <app-meet-icon name="copy" />
+                            </button>
+                          }
+                        </div>
                         @if (m.description) {
-                          <p class="meeting-description">{{ m.description }}</p>
+                          <p class="description">{{ m.description }}</p>
                         }
                       </div>
-                      <div class="meeting-meta">
-                        <span><app-meet-icon name="calendar" />{{ m.date }}</span>
-                        <span><app-meet-icon name="clock" />{{ m.time }}</span>
-                        <span><app-meet-icon name="clock" />{{ m.duration }}</span>
-                        <span
-                          ><app-meet-icon name="users" />{{ m.participants }} participants</span
-                        >
-                      </div>
-                    </div>
-                    @if (
-                      role() === 'manager' &&
-                      m.meetingId &&
-                      m.status !== 'ended'
-                    ) {
-                      <div class="access-line">
-                        <span>ID de réunion</span><code>{{ m.meetingId }}</code>
-                      </div>
-                    }
-                    <div class="card-footer">
-                      <span class="room-state">
-                        @if (m.status === 'live') {
-                          <span class="pulse-dot"></span> La salle est ouverte
-                        } @else if (m.status === 'upcoming') {
-                          Commence à {{ m.time }}
-                        } @else {
-                          Réunion terminée
-                        }
-                      </span>
-                      <div class="meeting-actions">
-                        @if (m.status === 'live') {
-                          <button type="button" class="btn btn-primary" (click)="openRoom(m)">Rejoindre</button>
-                        } @else {
-                          <button type="button" class="btn btn-outline" [attr.aria-expanded]="expandedMeetingId() === m.id" (click)="toggleDetails(m.id)">
-                            {{ expandedMeetingId() === m.id ? 'Masquer les détails' : 'Détails' }}
-                          </button>
-                        }
+
+                      <div class="actions">
+                        <button type="button" class="icon favorite" [class.active]="favorites().includes(m.id)"
+                          [attr.aria-pressed]="favorites().includes(m.id)" [attr.aria-label]="'Favori : ' + m.title" title="Favori" (click)="toggleFavorite(m.id)">
+                          <app-meet-icon name="star" />
+                        </button>
                         @if (role() === 'manager' && m.status !== 'ended') {
-                          <button type="button" class="btn btn-soft" (click)="copyAccess(m)">
-                            <app-meet-icon name="copy" /> {{ copiedId() === m.id ? 'Copiée' : 'Invitation' }}
+                          <button type="button" class="icon" (click)="copyAccess(m)" [attr.aria-label]="'Copier l’invitation : ' + m.title"
+                            [title]="copiedId() === m.id ? 'Invitation copiée' : 'Copier l’invitation'">
+                            <app-meet-icon name="copy" />
                           </button>
                         }
                         @if (role() === 'manager' && m.status === 'live') {
                           <button type="button" class="btn btn-danger-soft" (click)="pendingEnd.set(m)">Terminer</button>
                         }
+                        <button type="button" class="btn btn-outline" [attr.aria-expanded]="expandedMeetingId() === m.id" (click)="toggleDetails(m.id)">
+                          {{ expandedMeetingId() === m.id ? 'Masquer' : 'Détails' }}
+                        </button>
+                        @if (m.status === 'live') {
+                          <button type="button" class="btn btn-primary join" (click)="openRoom(m)"><app-meet-icon name="camera" /> Rejoindre</button>
+                        }
                       </div>
-                    </div>
-                    @if (expandedMeetingId() === m.id) {
-                      <section class="meeting-details">
-                        <div>
-                          <span class="kicker">À PROPOS</span>
-                          <p>
-                            {{
-                              m.description ||
-                                'Aucune description n’a été ajoutée à cette réunion.'
-                            }}
-                          </p>
-                          @if (m.isRecurring) {
-                            <small
-                              >Récurrence :
-                              {{ cycleLabel(m.recurrenceCycle!) }}</small
-                            >
-                          }
-                        </div>
-                        <div class="details-files">
-                          <span class="kicker"
-                            >TABLEAU BLANC & ENREGISTREMENT</span
-                          >
-                          <p>
-                            Les fichiers associés apparaîtront ici lorsque la
-                            sauvegarde sera reliée à l’application.
-                          </p>
-                        </div>
-                      </section>
-                    }
-                  </div>
-                </article>
+
+                      @if (expandedMeetingId() === m.id) {
+                        <section class="details">
+                          <div>
+                            <span class="kicker">À propos</span>
+                            <p>{{ m.description || 'Aucune description n’a été ajoutée à cette réunion.' }}</p>
+                            @if (m.isRecurring) {
+                              <small>Récurrence : {{ cycleLabel(m.recurrenceCycle!) }}</small>
+                            }
+                          </div>
+                          <div>
+                            <span class="kicker">Tableau blanc et enregistrement</span>
+                            <p>Les fichiers associés apparaîtront ici lorsque la sauvegarde sera reliée à l’application.</p>
+                          </div>
+                        </section>
+                      }
+                    </article>
+                  }
+                </div>
+              </div>
+            } @empty {
+              <div class="empty-state">
+                <span class="empty-icon"><app-meet-icon name="search" /></span>
+                <h3>Aucune réunion trouvée</h3>
+                <p>Essayez un autre mot-clé ou réinitialisez les filtres.</p>
+                <button type="button" class="btn btn-soft" (click)="resetFilters()">Réinitialiser les filtres</button>
+              </div>
+            }
+          </section>
+
+          <aside class="rail" aria-label="Résumé">
+            @if (spotlight(); as next) {
+              <section class="spotlight">
+                <span class="spot-tag" [class.live]="next.status === 'live'">{{ next.status === 'live' ? 'En direct maintenant' : 'Prochaine réunion' }}</span>
+                <h2>{{ next.title }}</h2>
+                <p>{{ next.host }}</p>
+                <p>{{ next.date }} · {{ next.time }} · {{ next.duration }}</p>
+                @if (next.status === 'live') {
+                  <button type="button" class="btn" (click)="openRoom(next)"><app-meet-icon name="camera" /> Rejoindre</button>
+                } @else {
+                  <button type="button" class="btn" (click)="showDetails(next.id)">Voir les détails</button>
+                }
+              </section>
+            }
+            <section class="panel">
+              <h2>Favoris</h2>
+              @for (m of favoriteMeetings(); track m.id) {
+                <button type="button" class="favorite-link" (click)="showDetails(m.id)">
+                  <i [class]="m.status"></i>
+                  <span><strong>{{ m.title }}</strong><small>{{ m.date }} · {{ m.time }}</small></span>
+                </button>
+              } @empty {
+                <p>Touchez l’étoile d’une réunion pour la retrouver ici.</p>
               }
-            </div>
-          } @else {
-            <div class="empty-state">
-              <span class="empty-icon"><app-meet-icon name="search" /></span>
-              <h3>Aucune réunion trouvée</h3>
-              <p>Essayez un autre mot-clé ou réinitialisez les filtres.</p>
-              <button
-                type="button"
-                class="btn btn-soft"
-                (click)="resetFilters()"
-              >
-                Réinitialiser les filtres
-              </button>
-            </div>
-          }
-        </section>
+            </section>
+            <section class="panel shortcuts">
+              <h2>Raccourcis</h2>
+              <div><span>Rechercher</span><kbd>/</kbd></div>
+              @if (role() === 'manager') {
+                <div><span>Nouvelle réunion</span><kbd>N</kbd></div>
+              }
+            </section>
+          </aside>
+        </div>
       </main>
     }
     @if (pendingEnd(); as target) {
@@ -312,196 +265,134 @@ function loadFavorites(): string[] {
   styles: [
     MEETING_THEME,
     `
-      @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap');
-      .page-wrap { display: flex; width: min(1360px, 100%); flex-direction: column; gap: 24px; margin: 0 auto; padding: 28px clamp(16px, 4vw, 48px) 48px; }
-      .page-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 24px; border-radius: 16px; background: linear-gradient(135deg, var(--navy-deep), var(--navy) 55%, var(--navy-hover)); color: #fff; box-shadow: 0 14px 34px rgb(11 20 38 / 20%); }
-      .page-header .kicker { color: #93c5fd; }
-      h1 { margin: 6px 0; font-size: clamp(1.7rem, 3vw, 2.2rem); letter-spacing: -.03em; }
-      .heading-copy p { margin: 0; color: rgb(255 255 255 / 74%); font-size: .94rem; }
-      .new-meeting { min-height: 42px; background: #fff; color: var(--navy); }
-      .spotlight { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; padding: 18px 20px; border: 1px solid var(--border); border-left: 4px solid var(--navy); border-radius: 14px; background: var(--surface); }
-      .spotlight h2 { margin: 8px 0 3px; font-size: 1.05rem; }
-      .spotlight p { margin: 0; color: var(--muted); font-size: .84rem; }
-      .spot-tag { padding: 4px 9px; border-radius: 99px; background: var(--navy-tint); font-size: .7rem; font-weight: 800; }
-      .spot-tag.live { background: #dcfce7; color: #15803d; }
-      .stats-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-      .stat-card { display: grid; grid-template-columns: auto 1fr auto; align-items: center; column-gap: 12px; padding: 20px 22px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); }
-      .stat-icon { grid-row: 1 / span 2; display: grid; width: 40px; height: 40px; place-items: center; border-radius: 11px; background: var(--navy-soft); color: var(--navy); }
-      .live-icon { background: #dcfce7; color: #15803d; }
-      .upcoming-icon { background: #dbeafe; color: #1d4ed8; }
-      .stat-label { font-size: .85rem; font-weight: 700; }
-      .stat-card small { grid-column: 2; color: var(--muted); font-size: .74rem; }
-      .stat-card strong { grid-column: 3; grid-row: 1 / span 2; font-size: 1.7rem; font-variant-numeric: tabular-nums; }
-      .meetings-section { display: flex; flex-direction: column; gap: 14px; }
-      .section-heading, .tools-row, .card-main, .card-footer { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
-      .section-heading h2 { display: flex; align-items: center; gap: 8px; margin: 4px 0 0; font-size: 1.1rem; }
-      .section-heading h2 span { padding: 3px 8px; border-radius: 99px; background: var(--navy-tint); font-size: .76rem; }
-      .search-box { display: flex; width: min(340px, 100%); height: 40px; align-items: center; gap: 8px; padding: 0 11px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); color: var(--muted); }
+      :host { min-height: 100%; background: var(--canvas); }
+      .page-wrap { display: flex; width: min(1200px, 100%); flex-direction: column; gap: 12px; margin: 0 auto; padding: 16px clamp(12px, 2.5vw, 24px) 32px; }
+      .page-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+      h1 { margin: 0; font-size: 1.3rem; letter-spacing: -.025em; }
+      .heading-copy p { margin: 2px 0 0; color: var(--muted); font-size: .74rem; }
+      .header-tools { display: flex; align-items: center; gap: 8px; }
+      .search-box { display: flex; width: 270px; height: 32px; align-items: center; gap: 7px; padding: 0 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--muted); }
       .search-box:focus-within { border-color: var(--navy); box-shadow: 0 0 0 3px rgb(17 30 54 / 10%); }
-      .search-box input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: .85rem; }
-      .search-box button { border: 0; background: none; color: var(--muted); font-size: 1rem; cursor: pointer; }
-      .filter-row { display: flex; flex-wrap: wrap; gap: 7px; }
-      .filter-chip { display: inline-flex; min-height: 34px; align-items: center; gap: 7px; padding: 0 13px; border: 0; border-radius: 99px; background: var(--navy-soft); color: var(--ink-secondary); font: inherit; font-size: .8rem; font-weight: 700; cursor: pointer; }
-      .filter-chip span { opacity: .7; }
-      .filter-chip.active { background: var(--navy); color: #fff; }
-      .view-switch { display: flex; gap: 3px; padding: 3px; border-radius: 10px; background: var(--navy-soft); }
-      .view-switch button { display: grid; width: 32px; height: 30px; place-items: center; border: 0; border-radius: 7px; background: transparent; color: var(--muted); cursor: pointer; }
-      .view-switch button.active { background: var(--surface); color: var(--navy); box-shadow: 0 2px 6px rgb(17 30 54 / 12%); }
-      .meetings-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); align-items: stretch; gap: 16px; }
-      .meetings-list.single { grid-template-columns: minmax(0, 1fr); }
-      .meeting-card { position: relative; min-width: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); transition: box-shadow 150ms ease, transform 150ms ease; }
-      .meeting-card:hover { transform: translateY(-2px); box-shadow: 0 14px 30px rgb(17 30 54 / 10%); }
+      .search-box app-meet-icon { width: 14px; height: 14px; }
+      .search-box input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: .74rem; }
+      .search-box button { display: grid; padding: 2px; border: 0; background: none; color: var(--muted); cursor: pointer; }
+      kbd { padding: 1px 6px; border: 1px solid var(--border); border-radius: 5px; background: var(--canvas); color: var(--muted); font: inherit; font-size: .62rem; }
+      .tools-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--border); }
+      .tabs { display: flex; max-width: 100%; gap: 2px; overflow-x: auto; }
+      .tabs button { display: inline-flex; align-items: center; gap: 6px; padding: 8px 10px 9px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font: inherit; font-size: .73rem; font-weight: 650; white-space: nowrap; cursor: pointer; }
+      .tabs button:hover { color: var(--navy); }
+      .tabs button.active { border-bottom-color: var(--navy); color: var(--navy); }
+      .tabs span { min-width: 18px; padding: 0 5px; border-radius: 99px; background: var(--navy-tint); font-size: .6rem; line-height: 16px; }
+      .tabs button.active span { background: var(--navy); color: #fff; }
+      .view-tools { display: flex; align-items: center; gap: 6px; padding-bottom: 6px; }
+      .chip, select { display: inline-flex; height: 28px; align-items: center; gap: 5px; padding: 0 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--ink-secondary); font: inherit; font-size: .68rem; font-weight: 650; cursor: pointer; }
+      .chip app-meet-icon { width: 13px; height: 13px; }
+      .chip.active { border-color: #fcd34d; background: #fef3c7; color: #92400e; }
+      .view-switch { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--navy-tint); }
+      .view-switch button { display: grid; width: 28px; height: 24px; place-items: center; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
+      .view-switch button.active { background: var(--surface); color: var(--navy); box-shadow: 0 1px 4px rgb(17 30 54 / 14%); }
+      .view-switch app-meet-icon { width: 14px; height: 14px; }
+      .content { display: grid; grid-template-columns: minmax(0, 1fr) 250px; align-items: start; gap: 14px; }
+      .meetings-section { display: flex; min-width: 0; flex-direction: column; gap: 14px; }
+      .results { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--muted); font-size: .7rem; }
+      .results button { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; }
+      .group { display: flex; flex-direction: column; gap: 6px; }
+      .group-title { display: flex; align-items: center; gap: 7px; margin: 0; color: var(--ink-secondary); font-size: .64rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+      .group-title::before { width: 7px; height: 7px; border-radius: 50%; background: #94a3b8; content: ''; }
+      .group-title.live::before { background: var(--online); box-shadow: 0 0 0 3px #dcfce7; }
+      .group-title.upcoming::before { background: var(--accent); }
+      .group-title span { color: var(--muted); font-weight: 650; }
+      .meetings-list { display: flex; flex-direction: column; gap: 6px; }
+      .meeting-card { display: grid; min-width: 0; grid-template-columns: 76px minmax(0, 1fr) auto; align-items: center; column-gap: 12px; padding: 10px 12px 10px 10px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface); transition: border-color 140ms ease, box-shadow 140ms ease; animation: card-in 240ms ease-out backwards; }
+      .meeting-card:hover { border-color: #c7d2e5; box-shadow: 0 8px 20px rgb(17 30 54 / 8%); }
+      .meeting-card.live { border-color: #bbf7d0; }
       .meeting-card.is-joined { outline: 2px solid var(--accent); }
-      .card-accent { position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--navy-tint); }
-      .live-accent { background: var(--online); }
-      .card-content { display: flex; height: 100%; flex-direction: column; gap: 15px; padding: 20px 20px 18px 24px; }
-      .card-footer { margin-top: auto; }
-      .card-topline { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
-      .status-badge, .recurrence-tag, .joined-tag { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 99px; background: var(--navy-soft); font-size: .72rem; font-weight: 800; }
-      .status-badge.live { background: #dcfce7; color: #15803d; }
-      .status-badge.upcoming { background: #dbeafe; color: #1d4ed8; }
-      .status-badge.ended { color: var(--muted); }
-      .status-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-      .favorite { display: grid; width: 30px; height: 30px; margin-left: auto; place-items: center; border: 0; border-radius: 8px; background: transparent; color: #94a3b8; cursor: pointer; }
+      .when { display: flex; min-height: 48px; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 5px 4px; border-radius: 8px; background: var(--navy-soft); text-align: center; }
+      .when strong { font-size: .85rem; font-variant-numeric: tabular-nums; }
+      .when small { color: var(--muted); font-size: .58rem; line-height: 1.3; }
+      .live .when { background: #dcfce7; color: #14532d; }
+      .upcoming .when { background: #e8f0fe; }
+      .ended .when { color: var(--muted); }
+      .info { display: flex; min-width: 0; flex-direction: column; gap: 4px; }
+      .title-line { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 6px; }
+      h3 { max-width: 100%; margin: 0; overflow: hidden; font-size: .84rem; text-overflow: ellipsis; white-space: nowrap; }
+      .badge { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 99px; background: var(--navy-soft); color: var(--ink-secondary); font-size: .58rem; font-weight: 750; white-space: nowrap; }
+      .badge i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+      .badge.live { background: #dcfce7; color: #15803d; }
+      .badge.upcoming { background: #dbeafe; color: #1d4ed8; }
+      .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; color: var(--muted); font-size: .66rem; }
+      .meta > span { display: inline-flex; align-items: center; gap: 5px; }
+      .meta app-meet-icon { width: 12px; height: 12px; }
+      .avatar { display: grid; width: 18px; height: 18px; place-items: center; border-radius: 50%; background: var(--navy); color: #fff; font-size: .48rem; font-weight: 800; }
+      .id { display: inline-flex; align-items: center; gap: 5px; padding: 1px 6px; border: 1px dashed #cbd5e1; border-radius: 6px; background: none; color: var(--navy); font: 700 .62rem ui-monospace, Menlo, monospace; cursor: pointer; }
+      .id:hover { border-color: var(--navy); background: var(--navy-soft); }
+      .description { margin: 0; overflow: hidden; color: var(--ink-secondary); font-size: .67rem; text-overflow: ellipsis; white-space: nowrap; }
+      .actions { display: flex; align-items: center; justify-content: flex-end; gap: 5px; }
+      .actions .btn { min-height: 28px; padding: 0 9px; font-size: .66rem; }
+      .actions .btn app-meet-icon { width: 13px; height: 13px; }
+      .icon { display: grid; width: 28px; height: 28px; place-items: center; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--muted); cursor: pointer; }
+      .icon:hover { background: var(--navy-soft); color: var(--navy); }
+      .icon app-meet-icon { width: 14px; height: 14px; }
       .favorite.active { background: #fef3c7; color: #b45309; }
-      .card-main { align-items: flex-start; }
-      .meeting-info { min-width: 0; }
-      .meeting-info h3 { margin: 0 0 5px; font-size: 1.08rem; }
-      .meeting-info p { margin: 0; color: var(--muted); font-size: .82rem; line-height: 1.5; }
-      .meeting-info .meeting-description { margin-top: 6px; }
-      .meeting-meta { display: grid; grid-template-columns: repeat(2, max-content); flex-shrink: 0; gap: 8px 14px; }
-      .meeting-meta span { display: flex; align-items: center; gap: 6px; color: var(--ink-secondary); font-size: .76rem; }
-      .meeting-meta app-meet-icon { width: 13px; height: 13px; }
-      .access-line { display: flex; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px dashed var(--border); color: var(--muted); font-size: .76rem; }
-      .access-line code { padding: 3px 7px; border-radius: 6px; background: var(--navy-soft); color: var(--navy); font-weight: 800; user-select: all; }
-      .card-footer { flex-wrap: wrap; padding-top: 11px; border-top: 1px solid var(--border-subtle); }
-      .room-state { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: .76rem; }
-      .pulse-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--online); box-shadow: 0 0 0 4px #dcfce7; }
-      .meeting-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-      .meeting-details { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
-      .meeting-details p { margin: 6px 0 0; color: var(--ink-secondary); font-size: .82rem; line-height: 1.6; }
-      .meeting-details small { display: block; margin-top: 8px; color: var(--muted); }
-      .empty-state { display: grid; justify-items: center; gap: 9px; padding: 44px 20px; border: 1px dashed #cbd5e1; border-radius: 14px; background: var(--surface); text-align: center; }
-      .empty-icon { display: grid; width: 48px; height: 48px; place-items: center; border-radius: 14px; background: var(--navy-soft); }
-      .empty-state h3, .empty-state p { margin: 0; }
-      .empty-state p { color: var(--muted); font-size: .84rem; }
-      @media (max-width: 760px) {
-        .stats-grid, .meeting-details { grid-template-columns: minmax(0, 1fr); }
-        .section-heading, .card-main { align-items: stretch; flex-direction: column; }
-        .search-box { width: 100%; }
-        .view-switch { display: none; }
+      .details { display: grid; grid-column: 1 / -1; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--border-subtle); animation: card-in 180ms ease-out; }
+      .details p { margin: 3px 0 0; color: var(--ink-secondary); font-size: .69rem; line-height: 1.55; }
+      .details small { display: block; margin-top: 5px; color: var(--muted); font-size: .64rem; }
+      .meetings-list.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); }
+      .grid .meeting-card { display: flex; flex-direction: column; align-items: stretch; gap: 9px; padding: 11px; }
+      .grid .when { min-height: 0; flex-direction: row; justify-content: flex-start; align-items: baseline; gap: 8px; padding: 6px 9px; }
+      .grid .description { display: -webkit-box; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+      .grid h3 { white-space: normal; }
+      .grid .actions { flex-wrap: wrap; margin-top: auto; padding-top: 8px; border-top: 1px solid var(--border-subtle); }
+      .grid .favorite { margin-right: auto; }
+      .grid .join { flex: 1 1 100%; min-height: 31px; }
+      .grid .details { grid-template-columns: minmax(0, 1fr); margin-top: 0; }
+      .rail { position: sticky; top: 12px; display: flex; min-width: 0; flex-direction: column; gap: 10px; }
+      .spotlight { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 14px; border-radius: 12px; background: linear-gradient(145deg, var(--navy-hover), var(--navy-deep)); color: #fff; box-shadow: 0 10px 24px rgb(11 20 38 / 20%); }
+      .spotlight h2 { margin: 5px 0 0; font-size: .9rem; line-height: 1.35; }
+      .spotlight p { margin: 0; color: rgb(255 255 255 / 70%); font-size: .66rem; }
+      .spotlight .btn { align-self: stretch; margin-top: 8px; background: #fff; color: var(--navy); }
+      .spot-tag { padding: 2px 8px; border-radius: 99px; background: rgb(255 255 255 / 14%); font-size: .58rem; font-weight: 800; }
+      .spot-tag.live { background: var(--online); color: #062814; }
+      .panel { display: flex; flex-direction: column; gap: 4px; padding: 11px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+      .panel h2 { margin: 0 0 3px; font-size: .74rem; }
+      .panel p { margin: 0; color: var(--muted); font-size: .66rem; line-height: 1.5; }
+      .favorite-link { display: flex; min-width: 0; align-items: center; gap: 8px; padding: 5px 6px; border: 0; border-radius: 7px; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+      .favorite-link:hover { background: var(--navy-soft); }
+      .favorite-link i { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: #94a3b8; }
+      .favorite-link i.live { background: var(--online); }
+      .favorite-link i.upcoming { background: var(--accent); }
+      .favorite-link span { display: flex; min-width: 0; flex-direction: column; }
+      .favorite-link strong { overflow: hidden; font-size: .68rem; text-overflow: ellipsis; white-space: nowrap; }
+      .favorite-link small { color: var(--muted); font-size: .6rem; }
+      .shortcuts div { display: flex; justify-content: space-between; color: var(--muted); font-size: .66rem; }
+      .empty-state { display: grid; justify-items: center; gap: 7px; padding: 28px 16px; border: 1px dashed #cbd5e1; border-radius: 11px; background: var(--surface); text-align: center; }
+      .empty-icon { display: grid; width: 36px; height: 36px; place-items: center; border-radius: 10px; background: var(--navy-soft); }
+      .empty-state h3 { font-size: .85rem; }
+      .empty-state p { margin: 0; color: var(--muted); font-size: .7rem; }
+      @keyframes card-in { from { opacity: 0; transform: translateY(6px); } }
+      @media (max-width: 960px) {
+        .content { grid-template-columns: minmax(0, 1fr); }
+        .rail { position: static; order: -1; }
+        .rail .panel { display: none; }
+        .spotlight { padding: 12px; }
+        .meeting-card { grid-template-columns: 68px minmax(0, 1fr); row-gap: 8px; }
+        .actions { grid-column: 1 / -1; padding-top: 7px; border-top: 1px solid var(--border-subtle); }
+        .actions .favorite { margin-right: auto; }
       }
-
-      /* ---- Style inspiré du tableau de bord ---- */
-      :host {
-        --navy: #152239; --navy-deep: #152239; --navy-hover: #244b8c; --accent: #4774c8; --online: #49b88a;
-        --surface: #fff; --canvas: #f5f7fb; --border: #e5eaf2; --border-subtle: #eef1f6; --muted: #8895a8;
-        --ink: #24334b; --ink-secondary: #55677f; --title: #1d2d45; --navy-soft: #f0f4fa; --navy-tint: #eaf0fa;
-        display: block; min-height: 100dvh; background: var(--canvas); color: var(--ink);
-        font-family: 'DM Sans', system-ui, sans-serif; -webkit-font-smoothing: antialiased;
-      }
-      h1, h2, h3 { font-family: 'Manrope', 'DM Sans', sans-serif; }
-      .page-wrap { max-width: 1440px; width: 100%; gap: 14px; padding: clamp(12px, 2vw, 26px) clamp(12px, 2.4vw, 32px) 40px; }
-      .eyebrow-dash { display: inline-block; width: 11px; height: 1px; margin: 0 7px; background: #b8c8db; vertical-align: middle; }
-      .kicker { color: #6682ae; font-size: 9px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; }
-
-      /* En-tête clair */
-      .page-header { padding: 0; border-radius: 0; background: none; color: var(--ink); box-shadow: none; }
-      .page-header .kicker { color: #6682ae; }
-      h1 { margin: 5px 0 3px; color: var(--title); font-size: clamp(20px, 2.2vw, 25px); font-weight: 800; letter-spacing: -.04em; }
-      .heading-copy p { color: var(--muted); font-size: 12px; }
-      .new-meeting { min-height: 34px; padding: 0 13px; border: 1px solid #315a9e; border-radius: 8px; background: #315a9e; color: #fff; font-size: 12px; font-weight: 700; box-shadow: 0 6px 16px #315a9e33; transition: background .2s, transform .2s; }
-      .new-meeting:hover { background: #244b8c; transform: translateY(-1px); }
-
-      /* Réunion à la une = panneau */
-      .spotlight { padding: 14px 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: 0 2px 10px #233a5b07; position: relative; overflow: hidden; }
-      .spotlight::before { content: ''; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); }
-      .spotlight:has(.spot-tag.live)::before { background: var(--online); }
-      .spotlight h2 { margin: 6px 0 2px; color: #283952; font-size: 14px; font-weight: 800; }
-      .spotlight p { color: #98a4b2; font-size: 11px; }
-      .spot-tag { padding: 3px 7px; background: var(--navy-tint); color: #2b548f; font-size: 9px; letter-spacing: .02em; }
-      .spot-tag.live { background: #e8f7ee; color: #27865c; }
-
-      /* Indicateurs façon metric-card */
-      .stats-grid { gap: 12px; }
-      .stat-card { position: relative; display: grid; grid-template-columns: 1fr auto; grid-template-rows: auto auto auto; width: 100%; padding: 13px 15px 11px; overflow: hidden; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: 0 2px 10px #233a5b07; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: transform .2s, box-shadow .2s, border-color .2s; --c: var(--accent); }
-      .stat-card::before { content: ''; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; border-radius: 0 3px 3px 0; background: var(--c); opacity: .85; }
-      .stat-card:has(.live-icon) { --c: #49b88a; }
-      .stat-card:has(.upcoming-icon) { --c: #4774c8; }
-      .stat-card:has(.ended-icon) { --c: #9aa8ba; }
-      .stat-card:hover { transform: translateY(-1px); box-shadow: 0 8px 20px #233a5b12; }
-      .stat-card.active { border-color: color-mix(in srgb, var(--c) 45%, white); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 14%, transparent); }
-      .stat-icon { grid-column: 2; grid-row: 1; width: 26px; height: 26px; padding: 6px; border-radius: 7px; background: color-mix(in srgb, var(--c) 11%, white) !important; color: var(--c) !important; }
-      .stat-label { grid-column: 1; grid-row: 1; align-self: center; color: #6f7d92; font-size: 11px; font-weight: 700; }
-      .stat-card strong { grid-column: 1 / -1; grid-row: 2; margin: 8px 0 4px; color: #202f47; font: 800 clamp(22px, 2.3vw, 27px)/1.1 'Manrope', sans-serif; letter-spacing: -.05em; }
-      .stat-card small { grid-column: 1 / -1; grid-row: 3; color: #a2adba; font-size: 10px; }
-
-      /* Section liste = panneau */
-      .meetings-section { gap: 12px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: 0 2px 10px #233a5b07; }
-      .section-heading h2 { color: #283952; font-size: 13px; font-weight: 800; }
-      .section-heading h2 span { min-width: 24px; padding: 2px 7px; background: var(--navy-tint); color: #2b548f; font-size: 10px; text-align: center; }
-      .search-box { height: 34px; border-color: #dfe5ef; border-radius: 8px; background: #f8fafd; font-size: 12px; }
-      .search-box input { font-size: 12px; }
-      .search-box:focus-within { border-color: #93b6f1; background: #fff; box-shadow: 0 0 0 3px #4774c81f; }
-      .sticky-tools { position: sticky; z-index: 5; top: 0; flex-wrap: wrap; margin: 0 -16px; padding: 8px 16px; border-block: 1px solid var(--border-subtle); background: color-mix(in srgb, #fff 92%, transparent); backdrop-filter: blur(10px); }
-      .filter-chip { min-height: 28px; padding: 0 10px; border: 1px solid #dfe5ef; background: #fff; color: var(--ink-secondary); font-size: 11px; transition: background .15s, color .15s; }
-      .filter-chip:not(.active):hover { background: #f0f4fa; }
-      .filter-chip.active { border-color: #315a9e; background: #315a9e; color: #fff; }
-      .view-switch { background: #f0f4fa; }
-      .view-switch button { width: 28px; height: 26px; }
-
-      /* Cartes réunion */
-      .meetings-list { grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); gap: 12px; }
-      .meeting-card { border-color: var(--border); border-radius: 10px; box-shadow: none; transition: transform .2s, box-shadow .2s, border-color .2s; }
-      .meeting-card:hover { transform: translateY(-1px); border-color: #d6dfec; box-shadow: 0 8px 20px #233a5b12; }
-      .meeting-card.is-live { border-color: #d9efe4; }
-      .card-accent { inset: 12px auto 12px 0; width: 3px; border-radius: 0 3px 3px 0; background: #c5cfdf; }
-      .live-accent { background: var(--online); }
-      .card-content { gap: 11px; padding: 14px 15px 12px 18px; }
-      .status-badge, .recurrence-tag, .joined-tag { padding: 3px 7px; font-size: 9px; letter-spacing: .02em; }
-      .status-badge.live { background: #e8f7ee; color: #27865c; }
-      .status-badge.upcoming { background: var(--navy-tint); color: #2b548f; }
-      .recurrence-tag { background: #f0f4fa; color: var(--ink-secondary); }
-      .joined-tag { background: #fff3e7; color: #9d6b48; }
-      .favorite { width: 26px; height: 26px; color: #b8c3d2; }
-      .favorite.active { background: #fff3e7; color: #c98a3c; }
-      .card-main { flex-direction: column; gap: 10px; }
-      .meeting-info h3 { margin-bottom: 3px; color: #283952; font-size: 14px; font-weight: 800; line-height: 1.3; letter-spacing: -.01em; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-      .meeting-info p { color: #98a4b2; font-size: 11px; }
-      .meeting-info p strong { color: var(--ink-secondary); }
-      .meeting-info .meeting-description { color: #738197; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-      .meeting-meta { display: flex; flex-wrap: wrap; gap: 5px; }
-      .meeting-meta span { padding: 3px 7px; border-radius: 999px; background: #f0f4fa; color: var(--ink-secondary); font-size: 10px; font-weight: 700; }
-      .meeting-meta app-meet-icon { width: 11px; height: 11px; }
-      .access-line { font-size: 10px; }
-      .access-line code { padding: 2px 6px; background: var(--navy-tint); color: #2b548f; font-size: 10px; }
-      .card-footer { padding-top: 9px; border-top-color: var(--border-subtle); }
-      .room-state { color: #98a4b2; font-size: 10.5px; }
-      .pulse-dot { background: var(--online); box-shadow: 0 0 0 3px #49b88a22; animation: pulse 1.6s ease-in-out infinite; }
-      .meeting-actions .btn { min-height: 30px; padding: 5px 11px; border-radius: 6px; font-size: 11px; font-weight: 700; }
-      .meeting-actions .btn-primary { border-color: #315a9e; background: #315a9e; }
-      .meeting-actions .btn-primary:hover { background: #244b8c; }
-      .meetings-list.single { gap: 0; }
-      .meetings-list.single .meeting-card { border-width: 0 0 1px; border-radius: 0; }
-      .meetings-list.single .meeting-card:hover { transform: none; box-shadow: none; background: #f8fafd; }
-      .meetings-list.single .card-main { flex-direction: row; align-items: center; }
-      .meetings-list.single .meeting-meta { justify-content: flex-end; max-width: 50%; }
-      .empty-state { border: 1px dashed var(--border); border-radius: 10px; background: #f8fafd; font-size: 12px; }
-      .empty-state h3 { color: #283952; font-size: 14px; }
-      .toast { background: var(--navy); }
-      @keyframes pulse { 50% { box-shadow: 0 0 0 6px #49b88a00; } }
-      @media (max-width: 720px) {
-        .stats-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-        .stat-card { padding: 10px 11px; }
-        .stat-icon, .stat-card small { display: none; }
-        .section-heading { flex-direction: column; align-items: stretch; }
-        .search-box { width: 100%; }
-        .filter-row { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-        .filter-chip { flex-shrink: 0; }
-        .meetings-list.single .card-main { flex-direction: column; align-items: flex-start; }
-        .meetings-list.single .meeting-meta { max-width: none; justify-content: flex-start; }
-        .card-footer { flex-direction: column; align-items: stretch; }
-        .meeting-actions .btn { flex: 1; }
+      @media (max-width: 560px) {
+        .header-tools { width: 100%; flex-wrap: wrap; }
+        .search-box { width: auto; flex: 1 1 100%; }
+        .search-box kbd { display: none; }
+        .new-meeting { flex: 1; }
+        .tabs { width: 100%; }
+        .view-tools { width: 100%; }
+        .view-switch { margin-left: auto; }
+        .meeting-card { grid-template-columns: minmax(0, 1fr); }
+        .when { min-height: 0; flex-direction: row; justify-content: flex-start; align-items: baseline; gap: 8px; padding: 5px 9px; }
+        .actions { flex-wrap: wrap; }
+        h3 { white-space: normal; }
+        .description { white-space: normal; }
+        .details { grid-template-columns: minmax(0, 1fr); }
       }
     `,
   ],
@@ -523,7 +414,7 @@ export class MeetingsComponent implements OnDestroy {
   readonly toast = signal('');
   readonly favorites = signal<string[]>(loadFavorites());
   readonly favoritesOnly = signal(false);
-  readonly view = signal<ViewMode>(readStorage(VIEW_KEY) === 'list' ? 'list' : 'grid');
+  readonly view = signal<ViewMode>(readStorage(VIEW_KEY) === 'grid' ? 'grid' : 'list');
   readonly spotlight = computed(
     () =>
       this.meetings().find((m) => m.status === 'live') ??
@@ -536,6 +427,10 @@ export class MeetingsComponent implements OnDestroy {
     { id: 'upcoming', label: 'À venir' },
     { id: 'ended', label: 'Terminées' },
   ];
+  readonly sort = signal<SortMode>('status');
+  readonly isFiltered = computed(
+    () => !!this.searchTerm().trim() || this.statusFilter() !== 'all' || this.favoritesOnly(),
+  );
   readonly displayedMeetings = computed(() => {
     const query = this.searchTerm().trim().toLocaleLowerCase();
     const filter = this.statusFilter();
@@ -553,20 +448,72 @@ export class MeetingsComponent implements OnDestroy {
             .includes(query);
         return matchesStatus && matchesFavorite && matchesQuery;
       })
-      .sort((a, b) => Number(favorites.includes(b.id)) - Number(favorites.includes(a.id)));
+      .sort(
+        (a, b) =>
+          Number(favorites.includes(b.id)) - Number(favorites.includes(a.id)) ||
+          (this.sort() === 'title'
+            ? a.title.localeCompare(b.title, 'fr')
+            : STATUS_ORDER[a.status] - STATUS_ORDER[b.status]),
+      );
   });
 
-  @HostListener('document:keydown', ['$event'])
-  onKey(event: KeyboardEvent): void {
-    if (this.activeMeeting() || event.key !== '/') return;
-    const target = event.target as HTMLElement | null;
-    if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
-    event.preventDefault();
-    document.getElementById('meetings-search')?.focus();
-  }
+  /** Groupes par statut en vue liste ; liste unique en grille, avec filtre ou tri par titre. */
+  readonly groups = computed(() => {
+    const items = this.displayedMeetings();
+    if (!items.length) return [];
+    if (this.view() === 'grid' || this.statusFilter() !== 'all' || this.sort() === 'title') {
+      return [{ id: 'all', label: '', items }];
+    }
+    return [
+      { id: 'live', label: 'En direct' },
+      { id: 'upcoming', label: 'À venir' },
+      { id: 'ended', label: 'Terminées' },
+    ]
+      .map((group) => ({ ...group, items: items.filter((m) => m.status === group.id) }))
+      .filter((group) => group.items.length);
+  });
+  readonly favoriteMeetings = computed(() =>
+    this.meetings().filter((m) => this.favorites().includes(m.id)),
+  );
 
   private toastTimer?: ReturnType<typeof setTimeout>;
   private copyTimer?: ReturnType<typeof setTimeout>;
+
+  @ViewChild('search') private searchInput?: ElementRef<HTMLInputElement>;
+
+  @HostListener('document:keydown', ['$event'])
+  onKey(event: KeyboardEvent): void {
+    if (this.activeMeeting()) return;
+    if (event.key === 'Escape') {
+      this.pendingEnd.set(null);
+      return;
+    }
+    if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || isTypingTarget(event.target) || this.pendingEnd()) return;
+    if (event.key === '/') {
+      event.preventDefault();
+      this.searchInput?.nativeElement.focus();
+    } else if (event.key.toLowerCase() === 'n' && this.role() === 'manager') {
+      event.preventDefault();
+      this.openCreate();
+    }
+  }
+
+  setSort(event: Event): void {
+    this.sort.set((event.target as HTMLSelectElement).value as SortMode);
+  }
+
+  initials(name: string): string {
+    return name.split(/\s+/).map((part) => part.charAt(0)).join('').slice(0, 2).toUpperCase();
+  }
+
+  async copyId(id: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(id);
+      this.notify('Identifiant copié.');
+    } catch {
+      this.notify('Copie impossible dans ce navigateur.');
+    }
+  }
 
   ngOnDestroy(): void {
     clearTimeout(this.toastTimer);

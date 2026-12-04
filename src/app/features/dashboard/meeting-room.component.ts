@@ -11,10 +11,12 @@ import {
   Output,
   signal,
 } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { AuthService } from '../../core/services/auth.service';
 import { Meeting } from '../../core/services/meetings.service';
 import {
   downloadFile,
+  IconName,
   isTypingTarget,
   MEETING_THEME,
   MeetIconComponent,
@@ -44,6 +46,7 @@ interface RoomMessage {
 type Panel = 'people' | 'chat' | 'notes';
 type Device = 'camera' | 'mic' | 'screen';
 
+
 const DEMO_GUESTS: Omit<Participant, 'isLocal' | 'handUp'>[] = [
   { id: 'sonia', name: 'Sonia Mansouri', role: 'Enseignante', initials: 'SM', cameraOn: true, micOn: true },
   { id: 'yassine', name: 'Yassine Hamdi', role: 'Participant', initials: 'YH', cameraOn: false, micOn: true },
@@ -53,15 +56,15 @@ const DEMO_GUESTS: Omit<Participant, 'isLocal' | 'handUp'>[] = [
 @Component({
   selector: 'app-meeting-room',
   standalone: true,
-  imports: [MeetIconComponent, WhiteboardComponent],
+  imports: [NgTemplateOutlet, MeetIconComponent, WhiteboardComponent],
   template: `
-    <main class="room" [class.joined]="joined()" [class.is-full]="isFullscreen()">
+    <main class="room">
       <header class="room-header">
         <div class="title">
           <button type="button" class="head-btn" (click)="requestLeave()" aria-label="Retour aux réunions" title="Retour">
             <app-meet-icon name="back" />
           </button>
-          <div>
+          <div class="title-text">
             <h1>{{ meeting.title }}</h1>
             <p><span class="online-dot"></span>{{ meeting.host }} · {{ joined() ? participants().length + ' dans la salle' : 'Préparation' }}</p>
           </div>
@@ -73,46 +76,60 @@ const DEMO_GUESTS: Omit<Participant, 'isLocal' | 'handUp'>[] = [
           @if (joined()) {
             <span class="timer" title="Temps passé dans la salle"><app-meet-icon name="clock" />{{ clock(seconds()) }}</span>
           }
-          <button type="button" class="head-btn wide" (click)="copyInvite()"><app-meet-icon name="copy" /><span>Inviter</span></button>
-          <button type="button" class="head-btn" (click)="toggleFullscreen()" [attr.aria-label]="isFullscreen() ? 'Quitter le plein écran' : 'Plein écran'" [title]="isFullscreen() ? 'Quitter le plein écran (F)' : 'Plein écran (F)'"><app-meet-icon [name]="isFullscreen() ? 'exitFull' : 'full'" /></button>
-          <button type="button" class="head-btn" (click)="showHelp.set(true)" aria-label="Raccourcis clavier" title="Raccourcis"><app-meet-icon name="help" /></button>
+          <button type="button" class="head-btn" (click)="copyInvite()" title="Copier l’invitation"><app-meet-icon name="copy" /><span class="label">Inviter</span></button>
+          <button type="button" class="head-btn" (click)="toggleFullscreen()" [attr.aria-pressed]="fullscreen()" [title]="fullscreen() ? 'Quitter le plein écran (F)' : 'Plein écran (F)'">
+            <app-meet-icon [name]="fullscreen() ? 'fullExit' : 'full'" /><span class="label">{{ fullscreen() ? 'Réduire' : 'Plein écran' }}</span>
+          </button>
+          <button type="button" class="head-btn" (click)="openSettings()" aria-label="Réglages audio et vidéo" title="Réglages"><app-meet-icon name="settings" /></button>
+          <button type="button" class="head-btn help" (click)="showHelp.set(true)" aria-label="Raccourcis clavier" title="Raccourcis"><app-meet-icon name="help" /></button>
         </div>
       </header>
 
+      @if (deviceError()) {
+        <p class="error" role="alert">
+          <span>{{ deviceError() }}</span>
+          <button type="button" (click)="deviceError.set('')" aria-label="Fermer le message"><app-meet-icon name="close" /></button>
+        </p>
+      }
+
       @if (!joined()) {
         <section class="lobby" aria-label="Préparation avant d’entrer">
-          <div class="preview">
-            @if (cameraStream()) {
-              <video class="mirror" autoplay playsinline [muted]="true" [srcObject]="cameraStream()"></video>
-            } @else {
-              <span class="avatar big">{{ myInitials }}</span>
-              <small>Caméra désactivée</small>
-            }
-            <div class="preview-controls">
-              <button type="button" class="round" [class.off]="!micStream()" (click)="toggleMic()" [attr.aria-pressed]="!!micStream()" aria-label="Micro">
-                <app-meet-icon [name]="micStream() ? 'mic' : 'micOff'" />
-              </button>
-              <button type="button" class="round" [class.off]="!cameraStream()" (click)="toggleCamera()" [attr.aria-pressed]="!!cameraStream()" aria-label="Caméra">
-                <app-meet-icon [name]="cameraStream() ? 'camera' : 'cameraOff'" />
-              </button>
+          <div class="lobby-inner">
+            <div class="preview">
+              @if (cameraStream()) {
+                <video [class.mirror]="mirror()" autoplay playsinline [muted]="true" [srcObject]="cameraStream()"></video>
+              } @else {
+                <span class="avatar big">{{ myInitials }}</span>
+                <small>Caméra désactivée</small>
+              }
+              <div class="preview-controls">
+                <button type="button" class="round" [class.off]="!micStream()" (click)="toggleMic()" [attr.aria-pressed]="!!micStream()" aria-label="Micro" title="Micro (M)">
+                  <app-meet-icon [name]="micStream() ? 'mic' : 'micOff'" />
+                </button>
+                <button type="button" class="round" [class.off]="!cameraStream()" (click)="toggleCamera()" [attr.aria-pressed]="!!cameraStream()" aria-label="Caméra" title="Caméra (V)">
+                  <app-meet-icon [name]="cameraStream() ? 'camera' : 'cameraOff'" />
+                </button>
+              </div>
             </div>
-          </div>
-          <div class="lobby-card">
-            <span class="kicker">Avant d’entrer</span>
-            <h2>Prêt à rejoindre ?</h2>
-            <p>Testez votre caméra et votre micro. Vous pouvez aussi entrer avec les deux coupés.</p>
-            <span class="meter-label">Niveau du micro</span>
-            <div class="meter" role="meter" aria-label="Niveau du micro" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="micLevel()">
-              <span [style.width.%]="micLevel()"></span>
+            <div class="lobby-card">
+              <span class="kicker">Avant d’entrer</span>
+              <h2>Prêt à rejoindre ?</h2>
+              <p>Vérifiez votre image et votre son. Vous pourrez les modifier à tout moment.</p>
+              <span class="meter-label">{{ micStream() ? 'Parlez pour tester le micro' : 'Micro désactivé' }}</span>
+              <div class="meter" role="meter" aria-label="Niveau du micro" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="micLevel()">
+                <span [style.width.%]="micLevel()"></span>
+              </div>
+              <ng-container *ngTemplateOutlet="deviceFields" />
+              <label class="check">
+                <input type="checkbox" [checked]="startFullscreen()" (change)="startFullscreen.set(!startFullscreen())" />
+                Ouvrir la réunion en plein écran
+              </label>
+              <button type="button" class="btn btn-primary join" (click)="join()">Rejoindre la réunion</button>
             </div>
-            @if (deviceError()) {
-              <p class="error" role="alert">{{ deviceError() }}</p>
-            }
-            <button type="button" class="btn btn-primary join" (click)="join()">Rejoindre la réunion</button>
           </div>
         </section>
       } @else {
-        <div class="layout" [class.no-side]="!sideOpen()">
+        <div class="layout">
           <section class="main" aria-label="Salle de réunion">
             @if (whiteboardOpen()) {
               <app-whiteboard [meetingId]="meeting.id" [meetingTitle]="meeting.title" (closed)="whiteboardOpen.set(false)" />
@@ -121,14 +138,15 @@ const DEMO_GUESTS: Omit<Participant, 'isLocal' | 'handUp'>[] = [
                 @if (screenStream()) {
                   <div class="share">
                     <video autoplay playsinline [muted]="true" [srcObject]="screenStream()"></video>
-                    <span>Votre partage d’écran (aperçu local)</span>
+                    <span>Votre écran partagé</span>
+                    <button type="button" class="btn btn-danger" (click)="toggleScreen()">Arrêter le partage</button>
                   </div>
                 }
-                <div class="grid" [class.focused]="pinnedId()" [class.compact]="screenStream()">
+                <div class="grid" [class]="'grid ' + layoutMode()" [style.--cols]="columns()" [style.--others]="participants().length - 1">
                   @for (p of participants(); track p.id) {
-                    <article class="tile" [class.pinned]="pinnedId() === p.id" [class.local]="p.isLocal" [class.speaking]="p.isLocal && micLevel() > 18">
+                    <article class="tile" [class.pinned]="pinnedId() === p.id" [class.speaking]="p.isLocal && micLevel() > 12" (dblclick)="togglePinned(p.id)">
                       @if (p.isLocal && cameraStream()) {
-                        <video class="mirror" autoplay playsinline [muted]="true" [srcObject]="cameraStream()"></video>
+                        <video [class.mirror]="mirror()" autoplay playsinline [muted]="true" [srcObject]="cameraStream()"></video>
                       } @else {
                         <div class="placeholder" [class.lit]="p.cameraOn">
                           <span class="avatar big">{{ p.initials }}</span>
@@ -142,13 +160,12 @@ const DEMO_GUESTS: Omit<Participant, 'isLocal' | 'handUp'>[] = [
                         <span class="reaction" aria-live="polite">{{ reaction() }}</span>
                       }
                       <button type="button" class="pin" [class.active]="pinnedId() === p.id" (click)="togglePinned(p.id)"
-                        [attr.aria-label]="(pinnedId() === p.id ? 'Détacher ' : 'Mettre en avant ') + p.name" title="Mettre en avant">
+                        [attr.aria-label]="(pinnedId() === p.id ? 'Détacher ' : 'Mettre en avant ') + p.name" title="Mettre en avant (ou double-clic)">
                         <app-meet-icon name="pin" />
                       </button>
-                      <div class="caption">
+                      <div class="caption" [class.muted]="!p.micOn">
+                        <app-meet-icon [name]="p.micOn ? 'mic' : 'micOff'" role="img" [attr.aria-label]="p.micOn ? 'Micro actif' : 'Micro coupé'" />
                         <strong>{{ p.name }}{{ p.isLocal ? ' (vous)' : '' }}</strong>
-                        <app-meet-icon [name]="p.micOn ? 'mic' : 'micOff'" [class.muted]="!p.micOn"
-                          [attr.aria-label]="p.micOn ? 'Micro actif' : 'Micro coupé'" role="img" />
                       </div>
                     </article>
                   }
@@ -157,147 +174,178 @@ const DEMO_GUESTS: Omit<Participant, 'isLocal' | 'handUp'>[] = [
             }
           </section>
 
-          @if (sideOpen()) {
-          <aside class="side" aria-label="Panneau latéral">
-            <div class="side-head">
-            <div class="tabs" role="tablist">
-              @for (tab of tabs; track tab.id) {
-                <button type="button" role="tab" [class.active]="panel() === tab.id" [attr.aria-selected]="panel() === tab.id" (click)="openPanel(tab.id)">
-                  {{ tab.label }}
-                  @if (tab.id === 'people') {
-                    <span>{{ participants().length }}</span>
+          @if (panel(); as current) {
+            <aside class="side" aria-label="Panneau latéral">
+              <div class="side-head">
+                <div class="tabs" role="tablist">
+                  @for (tab of tabs; track tab.id) {
+                    <button type="button" role="tab" [class.active]="current === tab.id" [attr.aria-selected]="current === tab.id" (click)="panel.set(tab.id)">{{ tab.label }}</button>
                   }
-                  @if (tab.id === 'chat' && unread()) {
-                    <b class="badge">{{ unread() }}</b>
-                  }
+                </div>
+                <button type="button" class="side-close" (click)="closePanel()" aria-label="Fermer le panneau" title="Fermer le panneau (Échap)">
+                  <app-meet-icon name="close" />
                 </button>
-              }
-            </div>
-            <button type="button" class="side-close" (click)="sideOpen.set(false)" aria-label="Fermer le panneau" title="Fermer le panneau (P)">
-              <app-meet-icon name="close" />
-            </button>
-            </div>
+              </div>
 
-            @switch (panel()) {
-              @case ('people') {
-                <div class="panel">
-                  <input class="field" type="search" placeholder="Rechercher un membre" aria-label="Rechercher un membre"
-                    [value]="peopleQuery()" (input)="peopleQuery.set(value($event))" />
-                  @if (canModerate()) {
-                    <div class="row">
-                      <button type="button" class="btn btn-soft" (click)="muteAll()">Couper tous les micros</button>
-                      <button type="button" class="btn btn-outline" (click)="lowerHands()" [disabled]="!handCount()">Baisser les mains</button>
-                    </div>
-                  }
-                  <ul>
-                    @for (p of visiblePeople(); track p.id) {
-                      <li>
-                        <span class="avatar">{{ p.initials }}<i></i></span>
-                        <span class="person"><strong>{{ p.name }}</strong><small>{{ p.role }}{{ p.handUp ? ' · main levée' : '' }}</small></span>
-                        @if (canModerate() && !p.isLocal) {
-                          <button type="button" class="mini" (click)="toggleGuest(p.id, 'micOn')" [attr.aria-label]="(p.micOn ? 'Couper le micro de ' : 'Réactiver le micro de ') + p.name">
+              @switch (current) {
+                @case ('people') {
+                  <div class="panel">
+                    <input class="field" type="search" placeholder="Rechercher un membre" aria-label="Rechercher un membre"
+                      [value]="peopleQuery()" (input)="peopleQuery.set(value($event))" />
+                    @if (canModerate()) {
+                      <div class="row">
+                        <button type="button" class="btn btn-soft" (click)="muteAll()">Couper tous les micros</button>
+                        <button type="button" class="btn btn-outline" (click)="lowerHands()" [disabled]="!handCount()">Baisser les mains</button>
+                      </div>
+                    }
+                    <ul>
+                      @for (p of visiblePeople(); track p.id) {
+                        <li>
+                          <span class="avatar">{{ p.initials }}<i></i></span>
+                          <span class="person"><strong>{{ p.name }}</strong><small>{{ p.role }}{{ p.handUp ? ' · main levée' : '' }}</small></span>
+                          @if (canModerate() && !p.isLocal) {
+                            <button type="button" class="mini" [class.off]="!p.micOn" (click)="toggleGuest(p.id, 'micOn')" [attr.aria-label]="(p.micOn ? 'Couper le micro de ' : 'Réactiver le micro de ') + p.name">
+                              <app-meet-icon [name]="p.micOn ? 'mic' : 'micOff'" />
+                            </button>
+                            <button type="button" class="mini" [class.off]="!p.cameraOn" (click)="toggleGuest(p.id, 'cameraOn')" [attr.aria-label]="(p.cameraOn ? 'Couper la caméra de ' : 'Réactiver la caméra de ') + p.name">
+                              <app-meet-icon [name]="p.cameraOn ? 'camera' : 'cameraOff'" />
+                            </button>
+                            <button type="button" class="mini danger" (click)="removeGuest(p.id)" [attr.aria-label]="'Retirer ' + p.name" title="Retirer">
+                              <app-meet-icon name="close" />
+                            </button>
+                          } @else {
                             <app-meet-icon [name]="p.micOn ? 'mic' : 'micOff'" />
-                          </button>
-                          <button type="button" class="mini" (click)="toggleGuest(p.id, 'cameraOn')" [attr.aria-label]="(p.cameraOn ? 'Couper la caméra de ' : 'Réactiver la caméra de ') + p.name">
-                            <app-meet-icon [name]="p.cameraOn ? 'camera' : 'cameraOff'" />
-                          </button>
-                          <button type="button" class="mini danger" (click)="removeGuest(p.id)" [attr.aria-label]="'Retirer ' + p.name">
-                            <app-meet-icon name="close" />
-                          </button>
-                        } @else {
-                          <app-meet-icon [name]="p.micOn ? 'mic' : 'micOff'" />
-                        }
-                      </li>
-                    } @empty {
-                      <li class="empty">Aucun membre trouvé.</li>
-                    }
-                  </ul>
-                </div>
-              }
-              @case ('chat') {
-                <div class="panel">
-                  <p class="hint">Messages visibles uniquement par vous dans cette démonstration.</p>
-                  <div class="messages" aria-live="polite">
-                    @for (message of messages(); track message.id) {
-                      <div class="bubble"><p>{{ message.text }}</p><time>{{ message.time }}</time></div>
-                    } @empty {
-                      <p class="empty">La conversation commence ici.</p>
-                    }
+                          }
+                        </li>
+                      } @empty {
+                        <li class="empty">Aucun membre trouvé.</li>
+                      }
+                    </ul>
                   </div>
-                  <form class="composer" (submit)="send($event)">
-                    <input class="field" type="text" placeholder="Écrire un message…" aria-label="Votre message" autocomplete="off"
-                      [value]="draft()" (input)="draft.set(value($event))" />
-                    <button type="submit" class="btn btn-primary" [disabled]="!draft().trim()" aria-label="Envoyer"><app-meet-icon name="send" /></button>
-                  </form>
-                </div>
+                }
+                @case ('chat') {
+                  <div class="panel">
+                    <p class="hint">Messages visibles uniquement par vous.</p>
+                    <div class="messages" aria-live="polite">
+                      @for (message of messages(); track message.id) {
+                        <div class="bubble"><p>{{ message.text }}</p><time>{{ message.time }}</time></div>
+                      } @empty {
+                        <p class="empty">La conversation commence ici.</p>
+                      }
+                    </div>
+                    <form class="composer" (submit)="send($event)">
+                      <input class="field" type="text" placeholder="Écrire un message…" aria-label="Votre message" autocomplete="off"
+                        [value]="draft()" (input)="draft.set(value($event))" />
+                      <button type="submit" class="btn btn-primary" [disabled]="!draft().trim()" aria-label="Envoyer"><app-meet-icon name="send" /></button>
+                    </form>
+                  </div>
+                }
+                @case ('notes') {
+                  <div class="panel">
+                    <p class="hint">{{ notesStatus() }}</p>
+                    <textarea class="field notes" placeholder="Points clés, décisions, tâches à suivre…" aria-label="Notes de réunion"
+                      [value]="notes()" (input)="setNotes($event)"></textarea>
+                    <button type="button" class="btn btn-soft" (click)="downloadNotes()" [disabled]="!notes().trim()">
+                      <app-meet-icon name="download" /> Télécharger les notes
+                    </button>
+                  </div>
+                }
               }
-              @case ('notes') {
-                <div class="panel">
-                  <p class="hint">{{ notesStatus() }}</p>
-                  <textarea class="field notes" placeholder="Points clés, décisions, tâches à suivre…" aria-label="Notes de réunion"
-                    [value]="notes()" (input)="setNotes($event)"></textarea>
-                  <button type="button" class="btn btn-soft" (click)="downloadNotes()" [disabled]="!notes().trim()">
-                    <app-meet-icon name="download" /> Télécharger les notes
-                  </button>
-                </div>
-              }
-            }
-          </aside>
+            </aside>
           }
         </div>
 
         <nav class="dock" aria-label="Commandes de la réunion">
-          <button type="button" class="control" [class.off]="!micStream()" (click)="toggleMic()" [attr.aria-pressed]="!!micStream()">
-            <app-meet-icon [name]="micStream() ? 'mic' : 'micOff'" /><span>Micro</span>
-            @if (micStream()) {
-              <i class="level" [style.width.%]="micLevel()"></i>
-            }
-          </button>
-          <button type="button" class="control" [class.off]="!cameraStream()" (click)="toggleCamera()" [attr.aria-pressed]="!!cameraStream()">
-            <app-meet-icon [name]="cameraStream() ? 'camera' : 'cameraOff'" /><span>Caméra</span>
-          </button>
-          <button type="button" class="control" [class.active]="screenStream()" (click)="toggleScreen()" [attr.aria-pressed]="!!screenStream()">
-            <app-meet-icon name="screen" /><span>Partager</span>
-          </button>
-          <button type="button" class="control" [class.active]="whiteboardOpen()" (click)="toggleWhiteboard()" [attr.aria-pressed]="whiteboardOpen()">
-            <app-meet-icon name="board" /><span>Tableau</span>
-          </button>
-          <button type="button" class="control" [class.active]="handUp()" (click)="toggleHand()" [attr.aria-pressed]="handUp()">
-            <app-meet-icon name="hand" /><span>{{ handUp() ? 'Baisser' : 'Lever la main' }}</span>
-          </button>
-          <div class="reaction-wrap">
-            <button type="button" class="control" (click)="reactionsOpen.set(!reactionsOpen())" [attr.aria-expanded]="reactionsOpen()">
-              <app-meet-icon name="smile" /><span>Réagir</span>
+          <div class="dock-group center">
+            <button type="button" class="control" [class.off]="!micStream()" (click)="toggleMic()" [attr.aria-pressed]="!!micStream()" title="Micro (M)">
+              <span class="orb"><app-meet-icon [name]="micStream() ? 'mic' : 'micOff'" /></span><small>Micro</small>
             </button>
-            @if (reactionsOpen()) {
-              <div class="reaction-menu">
-                @for (emoji of emojis; track emoji) {
-                  <button type="button" (click)="react(emoji)">{{ emoji }}</button>
-                }
-              </div>
+            <button type="button" class="control" [class.off]="!cameraStream()" (click)="toggleCamera()" [attr.aria-pressed]="!!cameraStream()" title="Caméra (V)">
+              <span class="orb"><app-meet-icon [name]="cameraStream() ? 'camera' : 'cameraOff'" /></span><small>Caméra</small>
+            </button>
+            <button type="button" class="control" [class.active]="screenStream()" (click)="toggleScreen()" [attr.aria-pressed]="!!screenStream()" title="Partager l’écran (S)">
+              <span class="orb"><app-meet-icon name="screen" /></span><small>Partager</small>
+            </button>
+            <button type="button" class="control" [class.active]="whiteboardOpen()" (click)="toggleWhiteboard()" [attr.aria-pressed]="whiteboardOpen()" title="Tableau blanc (W)">
+              <span class="orb"><app-meet-icon name="board" /></span><small>Tableau</small>
+            </button>
+            <button type="button" class="control" [class.active]="handUp()" (click)="toggleHand()" [attr.aria-pressed]="handUp()" title="Lever la main (H)">
+              <span class="orb"><app-meet-icon name="hand" /></span><small>Main</small>
+            </button>
+            <div class="reaction-wrap">
+              <button type="button" class="control" [class.active]="reactionsOpen()" (click)="reactionsOpen.set(!reactionsOpen())" [attr.aria-expanded]="reactionsOpen()">
+                <span class="orb"><app-meet-icon name="smile" /></span><small>Réagir</small>
+              </button>
+              @if (reactionsOpen()) {
+                <div class="reaction-menu">
+                  @for (emoji of emojis; track emoji) {
+                    <button type="button" (click)="react(emoji)">{{ emoji }}</button>
+                  }
+                </div>
+              }
+            </div>
+            <button type="button" class="control" [class.off]="recording()" (click)="toggleRecording()" [attr.aria-pressed]="recording()">
+              <span class="orb"><app-meet-icon name="record" /></span><small>{{ recording() ? 'Arrêter' : 'Enregistrer' }}</small>
+            </button>
+            <button type="button" class="control leave" (click)="requestLeave()">
+              <span class="orb"><app-meet-icon name="leave" /></span><small>Quitter</small>
+            </button>
+          </div>
+          <div class="dock-group panels">
+            @for (tab of tabs; track tab.id) {
+              <button type="button" class="control" [class.active]="panel() === tab.id" (click)="togglePanel(tab.id)" [attr.aria-pressed]="panel() === tab.id" [title]="tab.label + ' (' + tab.key + ')'">
+                <span class="orb">
+                  <app-meet-icon [name]="tab.icon" />
+                  @if (tab.id === 'people') {
+                    <b [class.alert]="handCount()">{{ participants().length }}</b>
+                  }
+                </span>
+                <small>{{ tab.label }}</small>
+              </button>
             }
           </div>
-          <button type="button" class="control" [class.off]="recording()" (click)="toggleRecording()" [attr.aria-pressed]="recording()">
-            <app-meet-icon name="record" /><span>{{ recording() ? 'Arrêter' : 'Enregistrer' }}</span>
-          </button>
-          <span class="dock-sep" aria-hidden="true"></span>
-          <button type="button" class="control" [class.active]="sideOpen() && panel() === 'chat'" (click)="openPanel('chat')">
-            <app-meet-icon name="send" /><span>Messages</span>
-            @if (unread()) { <b class="badge dock-badge">{{ unread() }}</b> }
-          </button>
-          <button type="button" class="control" [class.active]="sideOpen()" (click)="toggleSide()" [attr.aria-pressed]="sideOpen()">
-            <app-meet-icon name="panel" /><span>Panneau</span>
-          </button>
-          <button type="button" class="control" [class.active]="isFullscreen()" (click)="toggleFullscreen()" [attr.aria-pressed]="isFullscreen()">
-            <app-meet-icon [name]="isFullscreen() ? 'exitFull' : 'full'" /><span>{{ isFullscreen() ? 'Réduire' : 'Plein écran' }}</span>
-          </button>
-          <button type="button" class="control leave" (click)="requestLeave()"><app-meet-icon name="leave" /><span>Quitter</span></button>
         </nav>
-        @if (deviceError()) {
-          <p class="error" role="alert">{{ deviceError() }}</p>
-        }
       }
 
+      <ng-template #deviceFields>
+        @if (cameras().length) {
+          <label class="device">
+            <span>Caméra</span>
+            <select (change)="selectDevice('camera', $event)">
+              @for (device of cameras(); track device.deviceId) {
+                <option [value]="device.deviceId" [selected]="device.deviceId === cameraId()">{{ device.label || 'Caméra ' + ($index + 1) }}</option>
+              }
+            </select>
+          </label>
+        }
+        @if (mics().length) {
+          <label class="device">
+            <span>Micro</span>
+            <select (change)="selectDevice('mic', $event)">
+              @for (device of mics(); track device.deviceId) {
+                <option [value]="device.deviceId" [selected]="device.deviceId === micId()">{{ device.label || 'Micro ' + ($index + 1) }}</option>
+              }
+            </select>
+          </label>
+        }
+      </ng-template>
+
+      @if (showSettings()) {
+        <div class="backdrop" (click)="showSettings.set(false)">
+          <section class="dialog settings" role="dialog" aria-modal="true" aria-labelledby="settings-title" (click)="$event.stopPropagation()">
+            <h2 id="settings-title">Réglages</h2>
+            <ng-container *ngTemplateOutlet="deviceFields" />
+            @if (!cameras().length && !mics().length) {
+              <p>Activez la caméra ou le micro pour choisir un périphérique.</p>
+            }
+            <label class="check">
+              <input type="checkbox" [checked]="mirror()" (change)="toggleMirror()" />
+              Afficher ma vidéo en miroir
+            </label>
+            <div class="dialog-actions"><button type="button" class="btn btn-primary" (click)="showSettings.set(false)">Terminé</button></div>
+          </section>
+        </div>
+      }
       @if (confirmLeave()) {
         <div class="backdrop" (click)="confirmLeave.set(false)">
           <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="leave-title" (click)="$event.stopPropagation()">
@@ -335,168 +383,165 @@ const DEMO_GUESTS: Omit<Participant, 'isLocal' | 'handUp'>[] = [
   styles: [
     MEETING_THEME,
     `
-      .room { display: flex; min-height: 100vh; flex-direction: column; gap: 12px; padding: clamp(10px, 2vw, 22px); background: var(--canvas); }
-      .room-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 14px; background: linear-gradient(135deg, var(--navy-deep), var(--navy) 55%, var(--navy-hover)); color: #fff; box-shadow: 0 12px 30px rgb(11 20 38 / 18%); }
-      .title, .head-actions { display: flex; align-items: center; gap: 10px; }
-      .head-actions { flex-wrap: wrap; gap: 7px; }
-      h1 { margin: 0; font-size: 1.05rem; letter-spacing: -.01em; }
-      .title p { display: flex; align-items: center; gap: 6px; margin: 3px 0 0; color: rgb(255 255 255 / 72%); font-size: .72rem; }
-      .online-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--online); }
-      .head-btn { display: inline-flex; min-width: 34px; height: 34px; align-items: center; justify-content: center; gap: 6px; padding: 0 9px; border: 1px solid rgb(255 255 255 / 14%); border-radius: 9px; background: rgb(255 255 255 / 10%); color: #fff; font: inherit; font-size: .72rem; font-weight: 700; cursor: pointer; }
-      .head-btn:hover { background: rgb(255 255 255 / 20%); }
-      .timer, .rec-pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 999px; background: rgb(255 255 255 / 10%); font-size: .72rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+      :host { display: block; background: var(--navy-deep); }
+      .room { position: fixed; z-index: 1200; inset: 0; display: flex; height: 100vh; height: 100dvh; flex-direction: column; gap: 7px; padding: 7px 9px; overflow: hidden; background: var(--navy-deep); color: var(--ink); }
+      .room-header { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; color: #fff; }
+      .title, .head-actions { display: flex; align-items: center; gap: 8px; }
+      .title { min-width: 0; }
+      .title-text { min-width: 0; }
+      .head-actions { flex: 0 0 auto; gap: 5px; }
+      h1 { margin: 0; overflow: hidden; font-size: .88rem; letter-spacing: -.01em; text-overflow: ellipsis; white-space: nowrap; }
+      .title p { display: flex; align-items: center; gap: 6px; margin: 1px 0 0; overflow: hidden; color: rgb(255 255 255 / 68%); font-size: .66rem; white-space: nowrap; }
+      .online-dot { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: var(--online); }
+      .head-btn { display: inline-flex; min-width: 30px; height: 30px; align-items: center; justify-content: center; gap: 5px; padding: 0 9px; border: 1px solid rgb(255 255 255 / 12%); border-radius: 8px; background: rgb(255 255 255 / 8%); color: #fff; font: inherit; font-size: .68rem; font-weight: 700; cursor: pointer; }
+      .head-btn:hover { background: rgb(255 255 255 / 18%); }
+      .timer, .rec-pill { display: inline-flex; height: 26px; align-items: center; gap: 6px; padding: 0 9px; border-radius: 999px; background: rgb(255 255 255 / 8%); font-size: .68rem; font-weight: 700; font-variant-numeric: tabular-nums; }
       .rec-pill { background: var(--danger); }
       .rec-pill span { width: 7px; height: 7px; border-radius: 50%; background: #fff; animation: blink 1.2s infinite; }
-      .notice { margin: 0; padding: 9px 13px; border: 1px solid #bfdbfe; border-radius: 10px; background: #eff6ff; color: #1e40af; font-size: .72rem; line-height: 1.5; }
-      .error { margin: 0; padding: 8px 11px; border-radius: 9px; background: var(--danger-soft); color: #991b1b; font-size: .72rem; }
+      .error { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 10px; margin: 0; padding: 8px 12px; border-radius: 10px; background: var(--danger-soft); color: #991b1b; font-size: .76rem; }
+      .error button { display: grid; padding: 4px; border: 0; background: none; color: inherit; cursor: pointer; }
       video { width: 100%; height: 100%; object-fit: cover; }
       video.mirror { transform: scaleX(-1); }
-      .lobby { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(260px, 1fr); gap: 16px; align-items: stretch; }
-      .preview { position: relative; display: flex; min-height: 360px; flex-direction: column; align-items: center; justify-content: center; gap: 10px; overflow: hidden; border-radius: 16px; background: radial-gradient(circle at 50% 40%, var(--navy-hover), var(--navy-deep) 72%); color: rgb(255 255 255 / 72%); }
+
+      .lobby { display: flex; min-height: 0; flex: 1; overflow-y: auto; }
+      .lobby-inner { display: grid; width: min(860px, 100%); grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr); align-items: center; gap: 14px; margin: auto; }
+      .preview { position: relative; display: flex; aspect-ratio: 16 / 10; flex-direction: column; align-items: center; justify-content: center; gap: 8px; overflow: hidden; border: 1px solid rgb(255 255 255 / 10%); border-radius: 14px; background: radial-gradient(circle at 50% 40%, var(--navy-hover), var(--navy) 75%); color: rgb(255 255 255 / 72%); }
       .preview video { position: absolute; inset: 0; }
-      .preview-controls { position: absolute; bottom: 14px; display: flex; gap: 10px; }
-      .round { display: grid; width: 46px; height: 46px; place-items: center; border: 1px solid rgb(255 255 255 / 20%); border-radius: 50%; background: rgb(255 255 255 / 15%); color: #fff; cursor: pointer; backdrop-filter: blur(6px); }
-      .round.off { background: var(--danger); }
-      .lobby-card { display: flex; flex-direction: column; justify-content: center; gap: 10px; padding: 24px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); }
-      .lobby-card h2 { margin: 0; font-size: 1.3rem; }
-      .lobby-card p { margin: 0; color: var(--muted); font-size: .78rem; line-height: 1.55; }
-      .lobby-card p.error { color: #991b1b; }
-      .meter-label { margin-top: 6px; color: var(--ink-secondary); font-size: .7rem; font-weight: 700; }
-      .meter { height: 8px; overflow: hidden; border-radius: 99px; background: var(--navy-tint); }
+      .preview-controls { position: absolute; bottom: 11px; display: flex; gap: 9px; }
+      .round { display: grid; width: 40px; height: 40px; place-items: center; border: 1px solid rgb(255 255 255 / 20%); border-radius: 50%; background: rgb(255 255 255 / 16%); color: #fff; cursor: pointer; backdrop-filter: blur(6px); }
+      .round.off { border-color: transparent; background: var(--danger); }
+      .round app-meet-icon { width: 17px; height: 17px; }
+      .lobby-card { display: flex; flex-direction: column; gap: 8px; padding: 18px; border-radius: 14px; background: var(--surface); box-shadow: 0 24px 60px rgb(0 0 0 / 30%); }
+      .lobby-card h2 { margin: 0; font-size: 1.05rem; letter-spacing: -.02em; }
+      .lobby-card p { margin: 0; color: var(--muted); font-size: .72rem; line-height: 1.55; }
+      .meter-label { margin-top: 2px; color: var(--ink-secondary); font-size: .66rem; font-weight: 700; }
+      .meter { height: 6px; overflow: hidden; border-radius: 99px; background: var(--navy-tint); }
       .meter span { display: block; height: 100%; background: var(--online); transition: width 90ms linear; }
-      .join { min-height: 44px; margin-top: 8px; }
-      .layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 12px; flex: 1; align-items: start; }
-      .main { min-width: 0; }
-      .stage { display: flex; flex-direction: column; gap: 10px; padding: 10px; border-radius: 16px; background: var(--navy-deep); }
-      .share { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 12px; background: #000; }
-      .share video { object-fit: contain; }
-      .share span { position: absolute; left: 10px; top: 10px; padding: 5px 9px; border-radius: 8px; background: rgb(11 20 38 / 80%); color: #fff; font-size: .68rem; }
-      .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-      .grid.compact { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-      .grid.focused { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-      .tile { position: relative; min-height: 230px; overflow: hidden; border: 2px solid transparent; border-radius: 12px; background: var(--navy); }
-      .grid.compact .tile { min-height: 130px; }
-      .grid.focused .tile { min-height: 130px; }
-      .grid.focused .tile.pinned { grid-column: 1 / -1; order: -1; min-height: 380px; border-color: var(--accent); }
+      .check { display: flex; align-items: center; gap: 7px; margin-top: 4px; color: var(--ink-secondary); font-size: .7rem; cursor: pointer; }
+      .check input { width: 14px; height: 14px; accent-color: var(--navy); }
+      .join { min-height: 36px; margin-top: 4px; font-size: .75rem; }
+
+      .layout { position: relative; display: flex; min-height: 0; flex: 1; gap: 7px; }
+      .main { display: flex; min-width: 0; min-height: 0; flex: 1; flex-direction: column; }
+      app-whiteboard { display: flex; min-height: 0; flex: 1; flex-direction: column; }
+      .stage { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 7px; }
+      .share { position: relative; min-height: 0; flex: 1; overflow: hidden; border-radius: 16px; background: #000; }
+      .share video { position: absolute; inset: 0; object-fit: contain; }
+      .share span { position: absolute; left: 12px; top: 12px; padding: 6px 11px; border-radius: 9px; background: rgb(11 20 38 / 82%); color: #fff; font-size: .74rem; }
+      .share .btn { position: absolute; right: 12px; top: 12px; }
+      .grid { display: grid; min-height: 0; flex: 1; gap: 7px; overflow: auto; }
+      .grid.gallery { grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); grid-auto-rows: minmax(120px, 1fr); }
+      .grid.focused { grid-template-columns: minmax(0, 1fr) clamp(130px, 18%, 210px); grid-template-rows: repeat(var(--others), minmax(84px, 1fr)); grid-auto-flow: row dense; }
+      .grid.focused .tile { grid-column: 2; }
+      .grid.focused .tile.pinned { grid-column: 1; grid-row: 1 / -1; }
+      .grid.sharing { flex: 0 0 104px; grid-auto-flow: column; grid-auto-columns: 160px; justify-content: safe center; }
+      .tile { position: relative; min-width: 0; min-height: 0; overflow: hidden; border: 2px solid rgb(255 255 255 / 6%); border-radius: 11px; background: var(--navy); transition: border-color 150ms ease; border-width: 1.5px; border-style: solid; }
+      .tile.pinned { border-color: var(--accent); }
+      .tile.speaking { border-color: var(--online); }
       .tile video { position: absolute; inset: 0; }
-      .placeholder { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: rgb(255 255 255 / 65%); }
-      .placeholder.lit { background: radial-gradient(circle at 50% 40%, #31507f, var(--navy-deep) 75%); }
-      .avatar { position: relative; display: grid; width: 34px; height: 34px; flex: 0 0 auto; place-items: center; border-radius: 50%; background: var(--navy-tint); color: var(--navy); font-size: .66rem; font-weight: 800; }
-      .avatar.big { width: 68px; height: 68px; border: 3px solid rgb(255 255 255 / 20%); background: linear-gradient(145deg, var(--navy-hover), var(--navy-deep)); color: #fff; font-size: 1.1rem; }
-      .avatar i { position: absolute; right: -1px; bottom: 0; width: 9px; height: 9px; border: 2px solid #fff; border-radius: 50%; background: var(--online); }
-      .caption { position: absolute; inset: auto 8px 8px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; border-radius: 9px; background: rgb(11 20 38 / 76%); color: #fff; font-size: .72rem; }
+      .placeholder { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; color: rgb(255 255 255 / 60%); font-size: .68rem; }
+      .placeholder.lit { background: radial-gradient(circle at 50% 42%, #2c4a77, var(--navy) 72%); }
+      .avatar { position: relative; display: grid; width: 28px; height: 28px; flex: 0 0 auto; place-items: center; border-radius: 50%; background: var(--navy-tint); color: var(--navy); font-size: .6rem; font-weight: 800; }
+      .avatar.big { width: 58px; height: 58px; border: 2px solid rgb(255 255 255 / 18%); background: linear-gradient(145deg, var(--navy-hover), var(--navy-deep)); color: #fff; font-size: .95rem; }
+      .avatar i { position: absolute; right: -1px; bottom: 0; width: 8px; height: 8px; border: 2px solid #fff; border-radius: 50%; background: var(--online); }
+      .grid.sharing .avatar.big, .grid.focused .tile:not(.pinned) .avatar.big { width: 44px; height: 44px; font-size: .8rem; }
+      .grid.sharing .placeholder small, .grid.focused .tile:not(.pinned) .placeholder small { display: none; }
+      .caption { position: absolute; left: 7px; bottom: 7px; display: flex; max-width: calc(100% - 20px); align-items: center; gap: 5px; padding: 4px 8px; border-radius: 7px; background: rgb(11 20 38 / 76%); color: #fff; font-size: .66rem; backdrop-filter: blur(6px); }
       .caption strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .caption .muted { color: #fca5a5; }
-      .pin { position: absolute; top: 8px; right: 8px; display: grid; width: 30px; height: 30px; place-items: center; border: 0; border-radius: 8px; background: rgb(11 20 38 / 70%); color: #fff; cursor: pointer; }
+      .caption.muted app-meet-icon { color: #fca5a5; }
+      .pin { position: absolute; top: 7px; right: 7px; display: grid; width: 26px; height: 26px; place-items: center; border: 0; border-radius: 7px; background: rgb(11 20 38 / 70%); color: #fff; cursor: pointer; opacity: 0; transition: opacity 140ms ease; }
+      .tile:hover .pin, .pin:focus-visible, .pin.active { opacity: 1; }
       .pin.active { background: var(--accent); }
-      .hand-badge { position: absolute; top: 8px; left: 8px; display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px; border-radius: 99px; background: #fef3c7; color: #92400e; font-size: .66rem; font-weight: 800; }
-      .reaction { position: absolute; left: 50%; bottom: 46px; font-size: 2.4rem; animation: rise 2.4s ease-out forwards; }
-      .side { display: flex; height: 100%; min-width: 0; flex-direction: column; overflow: hidden; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
-      .tabs { display: flex; gap: 4px; padding: 7px; border-bottom: 1px solid var(--border); background: #f8faff; }
-      .tabs button { flex: 1; padding: 8px 4px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-secondary); font: inherit; font-size: .72rem; font-weight: 700; cursor: pointer; }
+      @media (hover: none) { .pin { opacity: 1; } }
+      .hand-badge { position: absolute; top: 7px; left: 7px; display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 99px; background: #fef3c7; color: #92400e; font-size: .62rem; font-weight: 800; }
+      .reaction { position: absolute; left: 50%; bottom: 46px; font-size: 2.6rem; animation: rise 2.4s ease-out forwards; }
+
+      .side { display: flex; width: 280px; min-height: 0; flex: 0 0 280px; flex-direction: column; overflow: hidden; border-radius: 12px; background: var(--surface); animation: slide 180ms ease-out; }
+      .side-head { display: flex; align-items: center; gap: 6px; padding: 6px; border-bottom: 1px solid var(--border); }
+      .tabs { display: flex; flex: 1; gap: 2px; padding: 3px; border-radius: 9px; background: var(--navy-soft); }
+      .tabs button { flex: 1; padding: 5px 4px; border: 0; border-radius: 7px; background: transparent; color: var(--ink-secondary); font: inherit; font-size: .68rem; font-weight: 700; cursor: pointer; }
       .tabs button.active { background: var(--navy); color: #fff; }
-      .tabs span { margin-left: 4px; opacity: .7; }
-      .panel { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 9px; padding: 11px; }
-      .field { width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 9px; background: var(--canvas); color: var(--ink); font: inherit; font-size: .76rem; }
-      .row { display: flex; flex-wrap: wrap; gap: 6px; }
-      ul { margin: 0; padding: 0; overflow-y: auto; list-style: none; }
-      li { display: flex; align-items: center; gap: 8px; padding: 9px 2px; border-bottom: 1px solid var(--border-subtle); color: var(--muted); }
-      .person { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 2px; }
-      .person strong { overflow: hidden; color: var(--ink); font-size: .74rem; text-overflow: ellipsis; white-space: nowrap; }
-      .person small { font-size: .64rem; }
-      .mini { display: grid; width: 28px; height: 28px; place-items: center; padding: 0; border: 0; border-radius: 8px; background: var(--navy-soft); color: var(--navy); cursor: pointer; }
-      .mini.danger { background: var(--danger-soft); color: var(--danger); }
-      .hint { margin: 0; color: var(--muted); font-size: .66rem; }
-      .messages { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 7px; overflow-y: auto; }
-      .bubble { align-self: flex-end; max-width: 88%; padding: 8px 11px; border-radius: 12px 12px 3px 12px; background: var(--navy); color: #fff; }
-      .bubble p { margin: 0; font-size: .76rem; overflow-wrap: anywhere; }
-      .bubble time { display: block; margin-top: 3px; font-size: .58rem; opacity: .7; text-align: right; }
-      .empty { justify-content: center; margin: 20px 0; color: var(--muted); font-size: .72rem; text-align: center; }
-      .composer { display: flex; gap: 6px; }
-      .notes { flex: 1; resize: none; line-height: 1.6; }
-      .dock { position: sticky; z-index: 20; bottom: 10px; display: flex; flex-wrap: wrap; justify-content: center; gap: 7px; align-self: center; padding: 9px; border-radius: 16px; background: var(--navy-deep); box-shadow: 0 16px 40px rgb(11 20 38 / 30%); }
-      .control { position: relative; display: flex; min-width: 76px; flex-direction: column; align-items: center; gap: 5px; padding: 9px 10px; overflow: hidden; border: 0; border-radius: 11px; background: rgb(255 255 255 / 9%); color: #fff; font: inherit; font-size: .64rem; font-weight: 700; cursor: pointer; }
-      .control:hover { background: rgb(255 255 255 / 18%); }
-      .control.active { background: var(--accent); }
-      .control.off { background: rgb(220 38 38 / 75%); }
-      .control.leave { background: var(--danger); }
-      .level { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--online); }
+      .side-close { display: grid; width: 28px; height: 28px; flex: 0 0 28px; place-items: center; border: 0; border-radius: 8px; background: var(--navy-soft); color: var(--navy); cursor: pointer; }
+      .side-close:hover { background: var(--navy-tint); }
+      .panel { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 7px; padding: 8px; }
+      .field { width: 100%; padding: 6px 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--canvas); color: var(--ink); font: inherit; font-size: .72rem; }
+      .row { display: flex; gap: 5px; }
+      .row .btn { flex: 1 1 auto; padding: 0 6px; font-size: .64rem; white-space: nowrap; }
+      ul { min-height: 0; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+      li { display: flex; align-items: center; gap: 6px; padding: 6px 1px; border-bottom: 1px solid var(--border-subtle); color: var(--muted); }
+      .person { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 0; }
+      .person strong { overflow: hidden; color: var(--ink); font-size: .72rem; text-overflow: ellipsis; white-space: nowrap; }
+      .person small { font-size: .62rem; }
+      .mini { display: grid; width: 25px; height: 25px; flex: 0 0 25px; place-items: center; padding: 0; border: 0; border-radius: 7px; background: var(--navy-soft); color: var(--navy); cursor: pointer; }
+      .mini.off, .mini.danger { background: var(--danger-soft); color: var(--danger); }
+      .hint { margin: 0; color: var(--muted); font-size: .64rem; }
+      .messages { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 8px; overflow-y: auto; }
+      .bubble { align-self: flex-end; max-width: 88%; padding: 6px 9px; border-radius: 14px 14px 4px 14px; background: var(--navy); color: #fff; }
+      .bubble p { margin: 0; font-size: .72rem; overflow-wrap: anywhere; }
+      .bubble time { display: block; margin-top: 3px; font-size: .6rem; opacity: .7; text-align: right; }
+      .empty { justify-content: center; margin: auto 0; color: var(--muted); font-size: .76rem; text-align: center; }
+      .composer { display: flex; gap: 7px; }
+      .notes { min-height: 0; flex: 1; resize: none; line-height: 1.6; }
+
+      .dock { display: grid; flex: 0 0 auto; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; }
+      .dock-group { display: flex; align-items: flex-start; gap: 3px; }
+      .dock-group.center { grid-column: 2; }
+      .dock-group.panels { grid-column: 3; justify-self: end; }
+      .control { display: flex; width: 56px; flex-direction: column; align-items: center; gap: 3px; padding: 1px 0; border: 0; background: none; color: #fff; font: inherit; cursor: pointer; }
+      .control small { color: rgb(255 255 255 / 72%); font-size: .59rem; font-weight: 650; white-space: nowrap; }
+      .orb { position: relative; display: grid; width: 36px; height: 36px; place-items: center; border-radius: 11px; background: rgb(255 255 255 / 10%); transition: background 140ms ease, transform 140ms ease; }
+      .orb app-meet-icon { width: 17px; height: 17px; }
+      .control:hover .orb { background: rgb(255 255 255 / 20%); transform: translateY(-2px); }
+      .control.active .orb { background: var(--accent); }
+      .control.off .orb, .control.leave .orb { background: var(--danger); }
+      .orb b { position: absolute; top: -5px; right: -5px; display: grid; min-width: 16px; height: 16px; place-items: center; padding: 0 4px; border: 2px solid var(--navy-deep); border-radius: 99px; background: var(--online); color: #062814; font-size: .56rem; }
+      .orb b.alert { background: #fbbf24; color: #451a03; }
       .reaction-wrap { position: relative; display: flex; }
-      .reaction-menu { position: absolute; bottom: calc(100% + 14px); left: 50%; display: flex; gap: 3px; padding: 6px; transform: translateX(-50%); border: 1px solid var(--border); border-radius: 12px; background: #fff; box-shadow: 0 14px 30px rgb(11 20 38 / 25%); }
-      .reaction-menu button { padding: 5px; border: 0; border-radius: 8px; background: none; font-size: 1.3rem; cursor: pointer; }
+      .reaction-menu { position: absolute; z-index: 5; bottom: calc(100% + 10px); left: 50%; display: flex; gap: 3px; padding: 5px; transform: translateX(-50%); border-radius: 11px; background: #fff; box-shadow: 0 14px 34px rgb(0 0 0 / 35%); }
+      .reaction-menu button { padding: 4px; border: 0; border-radius: 9px; background: none; font-size: 1.1rem; cursor: pointer; }
       .reaction-menu button:hover { background: var(--navy-soft); }
+      .device { display: flex; flex-direction: column; gap: 3px; color: var(--ink-secondary); font-size: .68rem; font-weight: 700; }
+      .device select { width: 100%; height: 30px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--canvas); color: var(--ink); font: inherit; font-weight: 500; }
+      .settings { display: flex; flex-direction: column; gap: 9px; }
+      .settings h2, .settings .dialog-actions { margin-block: 0; }
+      .tile { animation: tile-in 260ms ease-out; }
+      @keyframes tile-in { from { opacity: 0; transform: scale(.96); } }
+      .toast { bottom: 78px; border: 1px solid rgb(255 255 255 / 14%); }
+
       dl { margin: 12px 0 0; }
-      dl div { display: flex; align-items: center; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border-subtle); font-size: .76rem; }
-      dt { width: 64px; }
+      dl div { display: flex; align-items: center; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border-subtle); font-size: .78rem; }
+      dt { width: 84px; }
       dd { margin: 0; }
       kbd { padding: 3px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--canvas); font-size: .68rem; }
-      /* ---- Layout & dimensions ---- */
-      :host { display: block; }
-      :host(:fullscreen) { overflow: auto; background: var(--canvas); }
-      .room.joined { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; }
-      .room.joined .layout { min-height: 0; align-items: stretch; grid-template-columns: minmax(0, 1fr) 340px; transition: grid-template-columns .25s ease; }
-      .room.joined .layout.no-side { grid-template-columns: minmax(0, 1fr); }
-      .room.joined .main { display: flex; min-height: 0; flex-direction: column; }
-      .room.joined .stage { flex: 1; min-height: 0; overflow-y: auto; }
-      .room.joined .grid { flex: 1; grid-auto-rows: minmax(160px, 1fr); }
-      .room.joined .grid .tile { min-height: 0; }
-      .room.joined .grid.focused { grid-template-rows: minmax(0, 1fr) auto; grid-auto-rows: 120px; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
-      .room.joined .grid.focused .tile.pinned { min-height: 0; }
-      .layout.no-side .grid:not(.focused):not(.compact) { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
-      .tile { transition: border-color .2s, box-shadow .2s; }
-      .tile:hover { box-shadow: 0 0 0 1px rgb(255 255 255 / 12%); }
-      .tile .pin { opacity: 0; transition: opacity .15s; }
-      .tile:hover .pin, .tile:focus-within .pin, .pin.active { opacity: 1; }
-      @media (hover: none) { .tile .pin { opacity: 1; } }
-      .side { animation: slideIn .22s ease; box-shadow: 0 10px 30px rgb(11 20 38 / 8%); }
-      .side-head { display: flex; align-items: center; gap: 4px; padding-right: 7px; border-bottom: 1px solid var(--border); background: #f8faff; }
-      .side-head .tabs { flex: 1; border-bottom: 0; }
-      .side-close { display: grid; width: 30px; height: 30px; flex: 0 0 auto; place-items: center; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--ink-secondary); cursor: pointer; }
-      .side-close:hover { background: var(--navy-soft); color: var(--navy); }
-      .dock { position: relative; bottom: auto; flex-shrink: 0; flex-wrap: nowrap; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
-      .reaction-wrap { position: static; }
-      .dock-sep { width: 1px; align-self: stretch; margin: 4px 2px; background: rgb(255 255 255 / 14%); }
-      .control { transition: background .15s, transform .1s; }
-      .control:active { transform: scale(.96); }
-      .room.is-full { padding: 10px; gap: 10px; }
-      .room.is-full .room-header { padding: 8px 12px; border-radius: 12px; }
-      /* ---- Polish ---- */
-      .room-header { border: 1px solid rgb(255 255 255 / 6%); }
-      .head-btn { transition: background .15s; }
-      .stage { box-shadow: inset 0 0 0 1px rgb(255 255 255 / 5%); }
-      .tile { border-radius: 14px; }
-      .tile.speaking { border-color: var(--online); box-shadow: 0 0 0 3px rgb(34 197 94 / 25%); }
-      .caption { backdrop-filter: blur(8px); background: rgb(11 20 38 / 62%); }
-      .tabs button { position: relative; transition: background .15s, color .15s; }
-      .tabs button:not(.active):hover { background: var(--navy-soft); color: var(--navy); }
-      .badge { display: inline-grid; min-width: 17px; height: 17px; margin-left: 5px; padding: 0 4px; place-items: center; border-radius: 99px; background: var(--danger); color: #fff; font-size: .6rem; font-weight: 800; font-style: normal; }
-      .dock-badge { position: absolute; top: 4px; right: 10px; margin: 0; }
-      .dock { gap: 6px; padding: 8px 10px; border: 1px solid rgb(255 255 255 / 8%); border-radius: 18px; background: rgb(11 20 38 / 94%); backdrop-filter: blur(12px); }
-      .control { min-width: 72px; border-radius: 12px; }
-      .control:focus-visible { outline-offset: -2px; }
-      .control.leave { min-width: 84px; }
-      .control.leave:hover { background: #b91c1c; }
-      .field:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px rgb(59 130 246 / 18%); }
-      .messages { padding-right: 2px; scroll-behavior: smooth; }
-      .lobby { flex: 1; align-items: center; max-width: 1180px; width: 100%; margin: auto; }
-      .preview { aspect-ratio: 16 / 10; min-height: 0; box-shadow: 0 20px 50px rgb(11 20 38 / 25%); }
-      .lobby-card { box-shadow: 0 12px 32px rgb(11 20 38 / 8%); }
-      @keyframes slideIn { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
       @keyframes blink { 50% { opacity: .3; } }
+      @keyframes slide { from { opacity: 0; transform: translateX(16px); } }
       @keyframes rise { 0% { opacity: 0; transform: translate(-50%, 20px) scale(.6); } 20% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -90px) scale(1.2); } }
-      @media (max-width: 960px) {
-        .layout, .lobby, .room.joined .layout { grid-template-columns: minmax(0, 1fr); }
-        .room.joined .layout:not(.no-side) { grid-template-rows: minmax(0, 1fr) minmax(0, 44%); }
-        .side { height: 100%; }
-        .dock-sep { display: none; }
-        .grid.compact { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+      @media (max-width: 1100px) {
+        .dock { display: flex; flex-wrap: wrap; justify-content: center; }
+        .head-btn .label { display: none; }
       }
-      @media (max-width: 520px) {
-        .grid, .grid.focused, .grid.compact { grid-template-columns: minmax(0, 1fr); }
-        .tile { min-height: 190px; }
-        .preview { min-height: 270px; }
-        .head-btn.wide span { display: none; }
-        .control { min-width: 62px; padding-inline: 6px; }
+      @media (max-width: 900px) {
+        .side { position: absolute; z-index: 10; inset: 0 0 0 auto; width: min(340px, 100%); box-shadow: 0 20px 50px rgb(0 0 0 / 45%); }
+        .lobby-inner { grid-template-columns: minmax(0, 1fr); max-width: 560px; gap: 14px; }
+        .lobby-card { padding: 20px; }
+      }
+      @media (max-width: 600px) {
+        .room { gap: 6px; padding: 6px; }
+        .timer, .head-btn.help { display: none; }
+        .head-btn { padding: 0 7px; }
+        h1 { font-size: .8rem; }
+        .grid.gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .grid.focused { display: flex; flex-direction: column; }
+        .grid.focused .tile { flex: 0 0 92px; }
+        .grid.focused .tile.pinned { flex: 0 0 60%; order: -1; }
+        .avatar.big { width: 44px; height: 44px; font-size: .8rem; }
+        .dock, .dock-group { gap: 4px; }
+        .dock-group.center { flex-wrap: wrap; justify-content: center; }
+        .control { width: 40px; }
+        .control small { display: none; }
+        .dock-group.panels { width: 100%; justify-content: center; }
+        .toast { bottom: 104px; }
       }
     `,
   ],
@@ -543,13 +588,20 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     return this.participants().filter((p) => !query || p.name.toLocaleLowerCase().includes(query));
   });
   readonly handCount = computed(() => this.participants().filter((p) => p.handUp).length);
+  readonly layoutMode = computed(() => {
+    if (this.screenStream()) return 'sharing';
+    return this.pinnedId() && this.participants().length > 1 ? 'focused' : 'gallery';
+  });
+  readonly columns = computed(() => {
+    const count = this.participants().length;
+    return count <= 1 ? 1 : count <= 4 ? 2 : 3;
+  });
 
-  readonly panel = signal<Panel>('people');
+  readonly panel = signal<Panel | null>(window.innerWidth > 900 ? 'people' : null);
+  readonly fullscreen = signal(false);
+  readonly startFullscreen = signal(true);
   readonly pinnedId = signal<string | null>(null);
   readonly whiteboardOpen = signal(false);
-  readonly sideOpen = signal(readStorage('meet.sideOpen') !== '0');
-  readonly unread = signal(0);
-  readonly isFullscreen = signal(false);
   readonly reactionsOpen = signal(false);
   readonly reaction = signal('');
   readonly messages = signal<RoomMessage[]>([]);
@@ -559,11 +611,17 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
   readonly confirmLeave = signal(false);
   readonly showHelp = signal(false);
   readonly toast = signal('');
+  readonly showSettings = signal(false);
+  readonly cameras = signal<MediaDeviceInfo[]>([]);
+  readonly mics = signal<MediaDeviceInfo[]>([]);
+  readonly cameraId = signal(readStorage('athir.camera') ?? '');
+  readonly micId = signal(readStorage('athir.mic') ?? '');
+  readonly mirror = signal(readStorage('athir.mirror') !== 'off');
 
-  readonly tabs: { id: Panel; label: string }[] = [
-    { id: 'people', label: 'Membres' },
-    { id: 'chat', label: 'Messages' },
-    { id: 'notes', label: 'Notes' },
+  readonly tabs: { id: Panel; label: string; icon: IconName; key: string }[] = [
+    { id: 'people', label: 'Membres', icon: 'users', key: 'P' },
+    { id: 'chat', label: 'Messages', icon: 'chat', key: 'C' },
+    { id: 'notes', label: 'Notes', icon: 'notes', key: 'N' },
   ];
   readonly emojis = ['👍', '👏', '❤️', '😂', '🎉', '🤔'];
   readonly shortcuts = [
@@ -572,8 +630,12 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     { key: 'S', label: 'Partager l’écran' },
     { key: 'W', label: 'Ouvrir le tableau blanc' },
     { key: 'H', label: 'Lever ou baisser la main' },
-    { key: 'P', label: 'Afficher ou masquer le panneau' },
     { key: 'F', label: 'Plein écran' },
+    { key: 'P / C / N', label: 'Membres, messages ou notes' },
+    { key: 'Échap', label: 'Fermer le panneau' },
+    { key: 'Maj', label: 'Formes régulières sur le tableau' },
+    { key: 'Suppr', label: 'Effacer l’élément sélectionné' },
+    { key: 'Ctrl+D', label: 'Dupliquer l’élément sélectionné' },
     { key: '1 à 0', label: 'Outils du tableau blanc' },
     { key: 'Ctrl+Z / Y', label: 'Annuler ou rétablir sur le tableau' },
   ];
@@ -611,6 +673,7 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.destroyed = true;
+    this.exitFullscreen();
     this.stopRecording();
     this.stopStream(this.cameraStream());
     this.stopStream(this.screenStream());
@@ -623,21 +686,37 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
   @HostListener('document:keydown', ['$event'])
   onKey(event: KeyboardEvent): void {
     if (event.key === 'Escape') {
-      this.showHelp.set(false);
-      this.confirmLeave.set(false);
-      this.reactionsOpen.set(false);
+      // Ferme d’abord la fenêtre ou le menu ouvert, puis le panneau latéral.
+      if (this.showHelp() || this.confirmLeave() || this.reactionsOpen() || this.showSettings()) {
+        this.showSettings.set(false);
+        this.showHelp.set(false);
+        this.confirmLeave.set(false);
+        this.reactionsOpen.set(false);
+      } else if (!isTypingTarget(event.target)) {
+        this.closePanel();
+      }
       return;
     }
     if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || isTypingTarget(event.target)) return;
-    if (!this.joined() || this.showHelp() || this.confirmLeave()) return;
+    if (this.showHelp() || this.confirmLeave() || this.showSettings()) return;
+    if (event.key.toLowerCase() === 'f') {
+      void this.toggleFullscreen();
+      return;
+    }
+    if (!this.joined()) {
+      if (event.key.toLowerCase() === 'm') void this.toggleMic();
+      if (event.key.toLowerCase() === 'v') void this.toggleCamera();
+      return;
+    }
     switch (event.key.toLowerCase()) {
       case 'm': void this.toggleMic(); break;
-      case 'p': this.toggleSide(); break;
-      case 'f': void this.toggleFullscreen(); break;
       case 'v': void this.toggleCamera(); break;
       case 's': void this.toggleScreen(); break;
       case 'w': this.toggleWhiteboard(); break;
       case 'h': this.toggleHand(); break;
+      case 'p': this.togglePanel('people'); break;
+      case 'c': this.togglePanel('chat'); break;
+      case 'n': this.togglePanel('notes'); break;
     }
   }
 
@@ -651,7 +730,53 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     return (hours ? hours + ':' : '') + pad(Math.floor(total / 60) % 60) + ':' + pad(total % 60);
   }
 
+  @HostListener('document:click', ['$event'])
+  onDocumentClick(event: Event): void {
+    if (this.reactionsOpen() && !(event.target as Element).closest?.('.reaction-wrap')) {
+      this.reactionsOpen.set(false);
+    }
+  }
+
+  openSettings(): void {
+    this.showSettings.set(true);
+    void this.refreshDevices();
+  }
+
+  toggleMirror(): void {
+    this.mirror.update((value) => !value);
+    writeStorage('athir.mirror', this.mirror() ? 'on' : 'off');
+  }
+
+  async selectDevice(kind: 'camera' | 'mic', event: Event): Promise<void> {
+    const id = (event.target as HTMLSelectElement).value;
+    (kind === 'camera' ? this.cameraId : this.micId).set(id);
+    writeStorage('athir.' + kind, id);
+    // Redémarre le périphérique actif pour appliquer le nouveau choix.
+    if (kind === 'camera' && this.cameraStream()) {
+      await this.toggleCamera();
+      await this.toggleCamera();
+    } else if (kind === 'mic' && this.micStream()) {
+      await this.toggleMic();
+      await this.toggleMic();
+    }
+  }
+
+  @HostListener('document:fullscreenchange')
+  onFullscreenChange(): void {
+    this.fullscreen.set(document.fullscreenElement === this.host.nativeElement);
+  }
+
+  togglePanel(id: Panel): void {
+    this.panel.update((current) => (current === id ? null : id));
+  }
+
+  closePanel(): void {
+    this.panel.set(null);
+  }
+
   join(): void {
+    // La demande de plein écran doit partir directement du clic.
+    if (this.startFullscreen() && !document.fullscreenElement) void this.toggleFullscreen();
     this.joined.set(true);
     const start = Date.now();
     let recordStart = 0;
@@ -675,7 +800,7 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
       this.cameraStream.set(null);
       return;
     }
-    const stream = await this.request('camera', () => navigator.mediaDevices.getUserMedia({ video: true }));
+    const stream = await this.request('camera', () => navigator.mediaDevices.getUserMedia({ video: this.constraint(this.cameraId()) }));
     if (stream) this.cameraStream.set(stream);
   }
 
@@ -686,7 +811,7 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
       this.stopMic();
       return;
     }
-    const stream = await this.request('mic', () => navigator.mediaDevices.getUserMedia({ audio: true }));
+    const stream = await this.request('mic', () => navigator.mediaDevices.getUserMedia({ audio: this.constraint(this.micId()) }));
     if (!stream) return;
     this.micStream.set(stream);
     this.startMeter(stream);
@@ -752,7 +877,6 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     const time = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
     this.messages.update((list) => [...list, { id: Date.now() + list.length, text, time }]);
     this.draft.set('');
-    if (!this.sideOpen() || this.panel() !== 'chat') this.unread.update((n) => n + 1);
   }
 
   setNotes(event: Event): void {
@@ -820,34 +944,6 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     }
   }
 
-  @HostListener('document:fullscreenchange')
-  onFullscreenChange(): void {
-    this.isFullscreen.set(document.fullscreenElement === this.host.nativeElement);
-  }
-
-  toggleSide(): void {
-    this.sideOpen.update((open) => !open);
-    writeStorage('meet.sideOpen', this.sideOpen() ? '1' : '0');
-    if (this.sideOpen() && this.panel() === 'chat') this.unread.set(0);
-  }
-
-  openPanel(id: Panel): void {
-    this.panel.set(id);
-    if (!this.sideOpen()) {
-      this.sideOpen.set(true);
-      writeStorage('meet.sideOpen', '1');
-    }
-    if (id === 'chat') this.unread.set(0);
-  }
-
-  @HostListener('window:beforeunload', ['$event'])
-  onBeforeUnload(event: BeforeUnloadEvent): void {
-    if (this.joined() && (this.recording() || this.screenStream())) {
-      event.preventDefault();
-      event.returnValue = '';
-    }
-  }
-
   async toggleFullscreen(): Promise<void> {
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
@@ -887,6 +983,7 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
         this.stopStream(stream);
         return null;
       }
+      void this.refreshDevices();
       return stream;
     } catch {
       const label = device === 'camera' ? 'à la caméra' : device === 'mic' ? 'au micro' : 'au partage d’écran';
@@ -894,6 +991,21 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
       return null;
     } finally {
       this.pending.delete(device);
+    }
+  }
+
+  private constraint(id: string): MediaTrackConstraints | boolean {
+    return id ? { deviceId: { ideal: id } } : true;
+  }
+
+  private async refreshDevices(): Promise<void> {
+    try {
+      const devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.deviceId);
+      this.cameras.set(devices.filter((d) => d.kind === 'videoinput'));
+      this.mics.set(devices.filter((d) => d.kind === 'audioinput'));
+    } catch {
+      this.cameras.set([]);
+      this.mics.set([]);
     }
   }
 

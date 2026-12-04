@@ -1,7 +1,12 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
-import { RouterOutlet } from '@angular/router';
+import { Router, RouterOutlet } from '@angular/router';
 import { AuthService } from '../../core/services/auth.service';
+import { Meeting, MeetingsService } from '../../core/services/meetings.service';
+import { MeetIconComponent, MEETING_THEME, IconName } from './meetings-shared';
+
+/** Page « Réunions » : à adapter si votre route porte un autre nom. */
+const MEETINGS_ROUTE = '/meetings';
+const STATUS_ORDER: Record<Meeting['status'], number> = { live: 0, upcoming: 1, ended: 2 };
 
 interface Task { id: number; title: string; course: string; due: string; done: boolean; }
 interface VisaDoc { name: string; status: 'valid' | 'pending' | 'missing'; }
@@ -17,19 +22,19 @@ type StudentFilter = 'all' | 'active' | 'pending' | 'done';
 @Component({
   selector: 'app-dashboard-page',
   standalone: true,
-  imports: [RouterOutlet],
+  imports: [RouterOutlet, MeetIconComponent],
   template: `
     <div class="dash">
 
       <!-- EN-TÊTE DE PAGE -->
       <header class="page-header">
         <div class="ph-left">
-          <div class="eyebrow">{{ dateLabel }} <span class="eyebrow-dash"></span> {{ roleLabel() }}</div>
+          <span class="kicker">{{ dateLabel }} · {{ roleLabel() }}</span>
           <h1>{{ greeting }}, {{ user()?.name }}</h1>
           <p class="subtitle">{{ heroHint() }}</p>
         </div>
         <div class="ph-right">
-          <span class="connection"><i></i> EN LIGNE</span>
+          <span class="connection"><i></i> En ligne</span>
           <div class="hero-avatar">{{ user()?.avatar }}</div>
         </div>
       </header>
@@ -40,9 +45,7 @@ type StudentFilter = 'all' | 'active' | 'pending' | 'done';
           <article class="metric-card" [style.--c]="card.color">
             <div class="metric-heading">
               <span>{{ card.label }}</span>
-              <span class="metric-icon">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" [innerHTML]="safe(card.icon)"></svg>
-              </span>
+              <span class="metric-icon"><app-meet-icon [name]="card.icon" /></span>
             </div>
             <div class="metric-value">{{ card.value }}</div>
             <div class="metric-foot"><span [class]="'delta ' + card.tone">{{ card.foot }}</span></div>
@@ -70,15 +73,15 @@ type StudentFilter = 'all' | 'active' | 'pending' | 'done';
                   <svg viewBox="0 0 700 220" preserveAspectRatio="none" role="img" aria-label="Courbe des revenus mensuels en milliers de dinars">
                     <defs>
                       <linearGradient id="areaFill" x1="0" x2="0" y1="0" y2="1">
-                        <stop offset="0%" stop-color="#406fc3" stop-opacity=".22" />
-                        <stop offset="100%" stop-color="#406fc3" stop-opacity="0" />
+                        <stop offset="0%" stop-color="#3b82f6" stop-opacity=".22" />
+                        <stop offset="100%" stop-color="#3b82f6" stop-opacity="0" />
                       </linearGradient>
                     </defs>
                     @for (g of revenueGrid; track g) {
-                      <line x1="0" [attr.y1]="g" x2="700" [attr.y2]="g" stroke="#e8edf5" stroke-dasharray="3 5" vector-effect="non-scaling-stroke" />
+                      <line x1="0" [attr.y1]="g" x2="700" [attr.y2]="g" stroke="#e3e8f2" stroke-dasharray="3 5" vector-effect="non-scaling-stroke" />
                     }
                     <path [attr.d]="revenueArea" fill="url(#areaFill)" />
-                    <path [attr.d]="revenueLine" fill="none" stroke="#4774c8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
+                    <path [attr.d]="revenueLine" fill="none" stroke="#3b82f6" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
                   </svg>
                   <div class="cols">
                     @for (p of revenuePoints; track p.m; let i = $index) {
@@ -115,9 +118,9 @@ type StudentFilter = 'all' | 'active' | 'pending' | 'done';
               </div>
             </div>
             <div class="donut-legend">
-              <div><i style="--dot:#4b74c7"></i><span>À traiter</span><strong>{{ pipeline().new }}</strong></div>
-              <div><i style="--dot:#49b88a"></i><span>Validées</span><strong>{{ pipeline().approved }}</strong></div>
-              <div><i style="--dot:#c5cfdf"></i><span>Refusées</span><strong>{{ pipeline().rejected }}</strong></div>
+              <div><i style="--dot:#3b82f6"></i><span>À traiter</span><strong>{{ pipeline().new }}</strong></div>
+              <div><i style="--dot:#22c55e"></i><span>Validées</span><strong>{{ pipeline().approved }}</strong></div>
+              <div><i style="--dot:#cbd5e1"></i><span>Refusées</span><strong>{{ pipeline().rejected }}</strong></div>
             </div>
           </article>
         </section>
@@ -134,17 +137,17 @@ type StudentFilter = 'all' | 'active' | 'pending' | 'done';
             @case ('student') {
               <section class="panel">
                 <div class="panel-head">
-                  <div><span class="eyebrow">APPRENTISSAGE</span><h2>Mes cours en cours</h2></div>
+                  <div><span class="kicker">APPRENTISSAGE</span><h2>Mes cours en cours</h2></div>
                   <span class="count">{{ studentCourses.length }}</span>
                 </div>
                 <ul class="rows">
                   @for (c of studentCourses; track c.name) {
                     <li class="row">
-                      <span class="kind-icon">#</span>
+                      <span class="kind-icon"><app-meet-icon name="book" /></span>
                       <div class="row-text"><strong>{{ c.name }}</strong><small>{{ c.teacher }}</small></div>
                       <div class="progress"><div class="progress-bar" [style.width]="c.progress + '%'"></div></div>
                       <span class="pct">{{ c.progress }}%</span>
-                      <button type="button" class="btn ghost" (click)="notify('Reprise de « ' + c.name + ' »')">Reprendre</button>
+                      <button type="button" class="btn btn-outline" (click)="notify('Reprise de « ' + c.name + ' »')">Reprendre</button>
                     </li>
                   }
                 </ul>
@@ -152,7 +155,7 @@ type StudentFilter = 'all' | 'active' | 'pending' | 'done';
 
               <section class="panel">
                 <div class="panel-head">
-                  <div><span class="eyebrow">À FAIRE</span><h2>Mes devoirs</h2></div>
+                  <div><span class="kicker">À FAIRE</span><h2>Mes devoirs</h2></div>
                   <span class="count">{{ tasksDone() }}/{{ tasks().length }}</span>
                 </div>
                 <div class="meter"><div class="meter-bar" [style.width]="tasksPct() + '%'"></div></div>
@@ -174,7 +177,7 @@ type StudentFilter = 'all' | 'active' | 'pending' | 'done';
             @case ('teacher') {
               <section class="panel">
                 <div class="panel-head">
-                  <div><span class="eyebrow">SUIVI</span><h2>Mes étudiants</h2></div>
+                  <div><span class="kicker">SUIVI</span><h2>Mes étudiants</h2></div>
                   <span class="count">{{ filteredStudents().length }}</span>
                 </div>
                 <label class="search">
@@ -202,12 +205,12 @@ type StudentFilter = 'all' | 'active' | 'pending' | 'done';
 
               <section class="panel">
                 <div class="panel-head">
-                  <div><span class="eyebrow">COMMUNICATION</span><h2>Annonces à la classe</h2></div>
+                  <div><span class="kicker">COMMUNICATION</span><h2>Annonces à la classe</h2></div>
                   <span class="count">{{ announcements().length }}</span>
                 </div>
                 <div class="composer">
                   <textarea #box rows="2" placeholder="Écrire une annonce… (Ctrl + Entrée pour publier)" aria-label="Nouvelle annonce" [value]="draft()" (input)="draft.set(box.value)" (keydown.control.enter)="publish()"></textarea>
-                  <button type="button" class="btn primary" [disabled]="!draft().trim()" (click)="publish()">Publier</button>
+                  <button type="button" class="btn btn-primary" [disabled]="!draft().trim()" (click)="publish()">Publier</button>
                 </div>
                 <ul class="bubbles">
                   @for (a of announcements(); track a.id) {
@@ -223,7 +226,7 @@ type StudentFilter = 'all' | 'active' | 'pending' | 'done';
             @case ('manager') {
               <section class="panel">
                 <div class="panel-head">
-                  <div><span class="eyebrow">VALIDATION</span><h2>Inscriptions à traiter</h2></div>
+                  <div><span class="kicker">VALIDATION</span><h2>Inscriptions à traiter</h2></div>
                   <span class="alert-count">{{ pendingRequests().length }} À TRAITER</span>
                 </div>
                 <ul class="rows">
@@ -231,18 +234,18 @@ type StudentFilter = 'all' | 'active' | 'pending' | 'done';
                     <li class="row">
                       <span class="avatar">{{ initials(r.name) }}</span>
                       <div class="row-text"><strong>{{ r.name }}</strong><small>{{ r.course }} · {{ r.amount }} TND</small></div>
-                      <button type="button" class="btn ghost danger" (click)="decide(r.id, 'rejected')">Refuser</button>
-                      <button type="button" class="btn primary" (click)="decide(r.id, 'approved')">Valider</button>
+                      <button type="button" class="btn btn-danger-soft" (click)="decide(r.id, 'rejected')">Refuser</button>
+                      <button type="button" class="btn btn-primary" (click)="decide(r.id, 'approved')">Valider</button>
                     </li>
                   } @empty {
-                    <li class="empty">🎉 Toutes les inscriptions ont été traitées.</li>
+                    <li class="empty">Toutes les inscriptions ont été traitées.</li>
                   }
                 </ul>
               </section>
 
               <section class="panel">
                 <div class="panel-head">
-                  <div><span class="eyebrow">FLUX</span><h2>Activité récente</h2></div>
+                  <div><span class="kicker">FLUX</span><h2>Activité récente</h2></div>
                 </div>
                 <div class="chips" role="group" aria-label="Filtrer l’activité">
                   @for (f of activityFilters; track f.id) {
@@ -267,16 +270,49 @@ type StudentFilter = 'all' | 'active' | 'pending' | 'done';
         <!-- ═════════ COLONNE LATÉRALE ═════════ -->
         <aside class="side">
 
-          <section class="focus">
-            <div class="focus-head"><span class="eyebrow eyebrow-light">EN COURS</span><span class="focus-chip">✦ FOCUS</span></div>
-            <strong>{{ currentFocus() }}</strong>
-            <small>Mis à jour à l’instant</small>
+          @if (spotlight(); as next) {
+            <section class="spotlight">
+              <span class="spot-tag" [class.live]="next.status === 'live'">{{ next.status === 'live' ? 'En direct maintenant' : 'Prochaine réunion' }}</span>
+              <h2>{{ next.title }}</h2>
+              <p>{{ next.host }}</p>
+              <p>{{ next.date }} · {{ next.time }} · {{ next.duration }}</p>
+              <button type="button" class="btn" (click)="openMeetings()">
+                <app-meet-icon [name]="next.status === 'live' ? 'camera' : 'calendar'" />
+                {{ next.status === 'live' ? 'Rejoindre' : 'Voir les détails' }}
+              </button>
+            </section>
+          } @else {
+            <section class="spotlight">
+              <span class="spot-tag">En cours</span>
+              <h2>{{ currentFocus() }}</h2>
+              <p>Aucune réunion prévue pour le moment.</p>
+              <button type="button" class="btn" (click)="openMeetings()"><app-meet-icon name="calendar" /> Ouvrir les réunions</button>
+            </section>
+          }
+
+          <section class="panel">
+            <div class="panel-head">
+              <div><span class="kicker">RÉUNIONS</span><h2>À venir</h2></div>
+              <span class="count">{{ activeMeetings().length }}</span>
+            </div>
+            <ul class="rows compact">
+              @for (m of activeMeetings().slice(0, 3); track m.id) {
+                <li class="row">
+                  <span class="time">{{ m.time }}</span>
+                  <div class="row-text"><strong>{{ m.title }}</strong><small>{{ m.host }} · {{ m.date }}</small></div>
+                  <span [class]="'badge ' + m.status"><i></i>{{ m.status === 'live' ? 'En direct' : 'À venir' }}</span>
+                </li>
+              } @empty {
+                <li class="empty">Aucune réunion à venir.</li>
+              }
+            </ul>
+            <button type="button" class="btn btn-outline wide" (click)="openMeetings()">Toutes les réunions</button>
           </section>
 
           @if (role() !== 'manager') {
             <section class="panel">
               <div class="panel-head">
-                <div><span class="eyebrow">AGENDA</span><h2>Ma semaine</h2></div>
+                <div><span class="kicker">AGENDA</span><h2>Ma semaine</h2></div>
               </div>
               <div class="week" role="tablist" aria-label="Jours de la semaine">
                 @for (d of weekDays; track d.idx) {
@@ -295,7 +331,7 @@ type StudentFilter = 'all' | 'active' | 'pending' | 'done';
                     <span class="tag">{{ s.type }}</span>
                   </li>
                 } @empty {
-                  <li class="empty">Rien de prévu ce jour-là. 🌿</li>
+                  <li class="empty">Rien de prévu ce jour-là.</li>
                 }
               </ul>
             </section>
@@ -305,7 +341,7 @@ type StudentFilter = 'all' | 'active' | 'pending' | 'done';
             @case ('student') {
               <section class="panel">
                 <div class="panel-head">
-                  <div><span class="eyebrow">VISA FRANCE</span><h2>Mon dossier</h2></div>
+                  <div><span class="kicker">VISA FRANCE</span><h2>Mon dossier</h2></div>
                   <span class="count">{{ docsPct() }}%</span>
                 </div>
                 <div class="meter"><div class="meter-bar" [style.width]="docsPct() + '%'"></div></div>
@@ -323,7 +359,7 @@ type StudentFilter = 'all' | 'active' | 'pending' | 'done';
             @case ('teacher') {
               <section class="panel">
                 <div class="panel-head">
-                  <div><span class="eyebrow">AUJOURD’HUI</span><h2>Présences</h2></div>
+                  <div><span class="kicker">AUJOURD’HUI</span><h2>Présences</h2></div>
                   <span class="count">{{ presentCount() }}/{{ teacherStudents.length }}</span>
                 </div>
                 <p class="hint">Allemand B1 — Groupe A</p>
@@ -338,18 +374,18 @@ type StudentFilter = 'all' | 'active' | 'pending' | 'done';
                     </li>
                   }
                 </ul>
-                <button type="button" class="btn ghost wide" (click)="markAllPresent()">Tout marquer présent</button>
+                <button type="button" class="btn btn-outline wide" (click)="markAllPresent()">Tout marquer présent</button>
               </section>
 
               <section class="panel">
                 <div class="panel-head">
-                  <div><span class="eyebrow">À CORRIGER</span><h2>Copies en attente</h2></div>
+                  <div><span class="kicker">À CORRIGER</span><h2>Copies en attente</h2></div>
                   <span class="count">{{ correctionsTotal }}</span>
                 </div>
                 <ul class="rows compact">
                   @for (c of corrections; track c.title) {
                     <li class="row">
-                      <span class="kind-icon">✎</span>
+                      <span class="kind-icon"><app-meet-icon name="pen" /></span>
                       <div class="row-text"><strong>{{ c.title }}</strong><small>{{ c.course }}</small></div>
                       <span class="tag">{{ c.count }} copies</span>
                     </li>
@@ -361,7 +397,7 @@ type StudentFilter = 'all' | 'active' | 'pending' | 'done';
             @case ('manager') {
               <section class="panel">
                 <div class="panel-head">
-                  <div><span class="eyebrow">ÉQUIPE</span><h2>Charge des enseignants</h2></div>
+                  <div><span class="kicker">ÉQUIPE</span><h2>Charge des enseignants</h2></div>
                 </div>
                 <ul class="rows compact">
                   @for (t of teacherLoad; track t.name) {
@@ -382,12 +418,12 @@ type StudentFilter = 'all' | 'active' | 'pending' | 'done';
 
           <section class="panel">
             <div class="panel-head">
-              <div><span class="eyebrow">RACCOURCIS</span><h2>Accès rapide</h2></div>
+              <div><span class="kicker">RACCOURCIS</span><h2>Accès rapide</h2></div>
             </div>
             <div class="quick">
               @for (q of quickActions(); track q.title) {
                 <button type="button" class="quick-btn" (click)="notify('« ' + q.title + ' » : à relier à votre route')">
-                  <span class="quick-icon">{{ q.emoji }}</span>
+                  <span class="quick-icon"><app-meet-icon [name]="q.icon" /></span>
                   <span class="quick-text"><strong>{{ q.title }}</strong><small>{{ q.sub }}</small></span>
                 </button>
               }
@@ -403,228 +439,190 @@ type StudentFilter = 'all' | 'active' | 'pending' | 'done';
       <router-outlet />
     </div>
   `,
-  styles: [`
-    @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap');
-
-    :host {
-      --navy: #152239;
-      --primary: #315a9e;
-      --primary-hover: #244b8c;
-      --accent: #4774c8;
-      --online: #49b88a;
-      --surface: #fff;
-      --canvas: #f5f7fb;
-      --border: #e5eaf2;
-      --line: #eef1f6;
-      --muted: #8895a8;
-      --ink: #24334b;
-      --ink-2: #55677f;
-      --title: #1d2d45;
-      --tint: #eaf0fa;
-      --radius: 10px;
-      display: block;
-      background: transparent;
-      color: var(--ink);
-      font-family: 'DM Sans', sans-serif;
-      font-synthesis: none;
-      -webkit-font-smoothing: antialiased;
-    }
-
-    * { box-sizing: border-box; }
+  styles: [
+    MEETING_THEME,
+    `
+    :host { min-height: 100%; background: var(--canvas); }
     svg { width: 100%; height: 100%; }
-    button { font: inherit; cursor: pointer; }
     h1, h2, h3, p, em { margin: 0; font-style: normal; }
-    h1, h2, h3 { font-family: 'Manrope', sans-serif; }
-    :focus-visible { outline: 2px solid #93b6f1; outline-offset: 2px; }
+    button { font: inherit; }
+    .dash { display: flex; width: min(1200px, 100%); min-height: 100dvh; flex-direction: column; gap: 12px; margin: 0 auto; padding: 16px clamp(12px, 2.5vw, 24px) 32px; }
 
-    .dash { display: flex; flex-direction: column; gap: 14px; max-width: 1440px; margin: 0 auto; padding: clamp(12px, 2vw, 26px) clamp(12px, 2.4vw, 32px); min-height: 100dvh; }
-    .eyebrow { color: #6682ae; font-size: 9px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; }
-    .eyebrow-light { color: rgb(255 255 255 / 60%); }
-    .eyebrow-dash { display: inline-block; width: 11px; height: 1px; margin: 0 7px; background: #b8c8db; vertical-align: middle; }
-
-    /* ── En-tête ── */
-    .page-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-    .page-header h1 { margin: 5px 0 3px; color: var(--title); font-size: clamp(20px, 2.2vw, 25px); font-weight: 800; letter-spacing: -.04em; }
-    .subtitle { color: var(--muted); font-size: 12px; }
-    .ph-right { display: flex; align-items: center; gap: 12px; }
-    .connection { display: flex; align-items: center; gap: 6px; padding: 5px 9px; border: 1px solid #d9efe4; border-radius: 999px; background: #f1faf6; color: #3f7e64; font-size: 9px; font-weight: 800; letter-spacing: .1em; }
-    .connection i { width: 6px; height: 6px; border-radius: 50%; background: var(--online); box-shadow: 0 0 0 3px #49b88a22; }
-    .hero-avatar { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: linear-gradient(135deg, #dce7f6, #c6d8f1); color: #2f4f7a; font-size: 10px; font-weight: 800; }
+    /* ── En-tête (même rythme que la page Réunions) ── */
+    .page-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+    .page-header h1 { margin: 3px 0 2px; font-size: 1.3rem; letter-spacing: -.025em; }
+    .subtitle { color: var(--muted); font-size: .74rem; }
+    .ph-right { display: flex; align-items: center; gap: 10px; }
+    .connection { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 99px; background: #dcfce7; color: #15803d; font-size: .6rem; font-weight: 750; }
+    .connection i { width: 6px; height: 6px; border-radius: 50%; background: var(--online); }
+    .hero-avatar { display: grid; width: 32px; height: 32px; place-items: center; border-radius: 50%; background: var(--navy); color: #fff; font-size: .6rem; font-weight: 800; }
 
     /* ── Indicateurs ── */
-    .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-    .metric-card, .panel { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: 0 2px 10px #233a5b07; }
-    .metric-card { position: relative; display: flex; flex-direction: column; padding: 13px 15px 11px; overflow: hidden; transition: transform .2s, box-shadow .2s; }
-    .metric-card::before { content: ''; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; border-radius: 0 3px 3px 0; background: var(--c); opacity: .85; }
-    .metric-card:hover { transform: translateY(-1px); box-shadow: 0 8px 20px #233a5b12; }
-    .metric-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; color: #6f7d92; font-size: 11px; font-weight: 700; }
-    .metric-icon { width: 26px; height: 26px; flex: 0 0 26px; padding: 6px; border-radius: 7px; color: var(--c); background: color-mix(in srgb, var(--c) 11%, white); }
-    .metric-value { margin: 8px 0 6px; color: #202f47; font: 800 clamp(22px, 2.3vw, 27px)/1.1 'Manrope', sans-serif; letter-spacing: -.05em; }
+    .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+    .metric-card, .panel { min-width: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+    .metric-card { position: relative; display: flex; flex-direction: column; padding: 12px 14px 10px; overflow: hidden; transition: border-color 140ms ease, box-shadow 140ms ease; animation: card-in 240ms ease-out backwards; }
+    .metric-card::before { content: ''; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; border-radius: 0 3px 3px 0; background: var(--c); }
+    .metric-card:hover { border-color: #c7d2e5; box-shadow: 0 8px 20px rgb(17 30 54 / 8%); }
+    .metric-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; color: var(--ink-secondary); font-size: .68rem; font-weight: 650; }
+    .metric-icon { display: grid; width: 26px; height: 26px; flex: 0 0 26px; place-items: center; border-radius: 8px; background: var(--navy-soft); color: var(--navy); }
+    .metric-icon app-meet-icon { width: 14px; height: 14px; }
+    .metric-value { margin: 7px 0 5px; color: var(--ink); font-size: clamp(1.3rem, 2.2vw, 1.55rem); font-weight: 800; letter-spacing: -.03em; line-height: 1.1; }
     .metric-foot { display: flex; align-items: center; gap: 6px; }
-    .delta { padding: 3px 6px; border-radius: 4px; font-size: 9px; font-weight: 800; letter-spacing: .02em; }
-    .delta.positive { background: #e8f7ee; color: #27865c; }
-    .delta.negative { background: #fff1ec; color: #bb6d48; }
-    .delta.neutral { background: #eaf1fc; color: #4e7cbd; }
-    .metric-annotation { margin-top: 7px; color: #a2adba; font-size: 10px; line-height: 1.35; }
+    .delta { padding: 1px 7px; border-radius: 99px; font-size: .58rem; font-weight: 750; }
+    .delta.positive { background: #dcfce7; color: #15803d; }
+    .delta.negative { background: #fef3c7; color: #92400e; }
+    .delta.neutral { background: var(--navy-soft); color: var(--ink-secondary); }
+    .metric-annotation { margin-top: 6px; color: var(--muted); font-size: .62rem; line-height: 1.35; }
 
     /* ── Panneaux ── */
-    .panel { min-width: 0; padding: 14px 16px; }
-    .panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
-    .panel-head h2 { color: #283952; font-size: 13px; font-weight: 800; letter-spacing: -.01em; }
-    .eyebrow + h2 { margin-top: 4px; }
-    .panel-head p { margin-top: 3px; color: #98a4b2; font-size: 10px; }
-    .count { display: grid; place-items: center; min-width: 24px; height: 20px; padding: 0 7px; border-radius: 999px; background: var(--tint); color: #2b548f; font-size: 10px; font-weight: 800; }
-    .alert-count { padding: 4px 8px; border-radius: 999px; background: #fff2e7; color: #9d6b48; font-size: 9px; font-weight: 800; white-space: nowrap; }
-    .trend { padding: 4px 8px; border-radius: 999px; background: #e8f7ee; color: #27865c; font-size: 10px; font-weight: 800; white-space: nowrap; }
-    .trend.down { background: #fff1ec; color: #bb6d48; }
-    .hint { margin: -2px 0 6px; color: var(--muted); font-size: 10px; }
+    .panel { padding: 11px 12px; }
+    .panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+    .panel-head h2 { color: var(--ink); font-size: .78rem; font-weight: 800; letter-spacing: -.01em; }
+    .kicker + h2 { margin-top: 3px; }
+    .panel-head p { margin-top: 2px; color: var(--muted); font-size: .62rem; }
+    .count { display: grid; min-width: 22px; height: 18px; place-items: center; padding: 0 6px; border-radius: 99px; background: var(--navy-tint); color: var(--navy); font-size: .6rem; font-weight: 800; }
+    .alert-count { padding: 2px 8px; border-radius: 99px; background: #fef3c7; color: #92400e; font-size: .58rem; font-weight: 800; white-space: nowrap; }
+    .trend { padding: 2px 8px; border-radius: 99px; background: #dcfce7; color: #15803d; font-size: .62rem; font-weight: 750; white-space: nowrap; }
+    .trend.down { background: #fef3c7; color: #92400e; }
+    .hint { margin: -2px 0 6px; color: var(--muted); font-size: .64rem; }
 
     /* ── Graphique revenus ── */
-    .chart-grid { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(250px, 1fr); gap: 12px; }
+    .chart-grid { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(250px, 1fr); gap: 10px; }
     .chart-wrapper { display: flex; gap: 8px; margin-top: 6px; }
-    .chart-y { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; width: 26px; height: 170px; margin-top: -5px; padding-bottom: 0; color: #a4afbd; font-size: 9px; font-variant-numeric: tabular-nums; }
-    .chart-area { flex: 1; min-width: 0; }
+    .chart-y { display: flex; width: 26px; height: 170px; flex-direction: column; align-items: flex-end; justify-content: space-between; margin-top: -5px; color: var(--muted); font-size: .58rem; font-variant-numeric: tabular-nums; }
+    .chart-area { min-width: 0; flex: 1; }
     .plot { position: relative; height: 170px; }
     .plot svg { position: absolute; inset: 0; overflow: visible; }
     .cols { position: absolute; inset: 0; display: flex; }
     .col { position: relative; flex: 1; outline: 0; cursor: crosshair; }
-    .col .guide { position: absolute; left: 50%; top: 0; bottom: 0; width: 0; border-left: 1px dashed transparent; transition: border-color .15s; }
+    .col .guide { position: absolute; top: 0; bottom: 0; left: 50%; width: 0; border-left: 1px dashed transparent; transition: border-color .15s; }
     .col .dot { position: absolute; left: 50%; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border: 2px solid var(--accent); border-radius: 50%; background: #fff; transition: transform .15s, background .15s; }
-    .col.is-active .guide { border-color: #b8c8e4; }
-    .col.is-active .dot { background: var(--accent); transform: scale(1.3); box-shadow: 0 0 0 4px #4774c826; }
-    .tip { position: absolute; z-index: 2; display: flex; flex-direction: column; gap: 1px; padding: 6px 9px; border-radius: 7px; background: var(--navy); color: #fff; box-shadow: 0 8px 20px #15223933; pointer-events: none; transform: translate(-50%, calc(-100% - 12px)); transition: left .18s, top .18s; white-space: nowrap; }
-    .tip small { color: #9db1d1; font-size: 9px; font-weight: 600; }
-    .tip strong { font: 800 12px 'Manrope', sans-serif; }
-    .tip em { color: #7fd6ad; font-size: 9px; font-weight: 800; }
-    .tip em.down { color: #f0a98a; }
-    .x-axis { display: flex; padding-top: 7px; color: #a4afbd; font-size: 10px; }
+    .col.is-active .guide { border-color: #bfd3f7; }
+    .col.is-active .dot { background: var(--accent); box-shadow: 0 0 0 4px rgb(59 130 246 / 18%); transform: scale(1.3); }
+    .tip { position: absolute; z-index: 2; display: flex; flex-direction: column; gap: 1px; padding: 6px 9px; border-radius: 8px; background: var(--navy-deep); color: #fff; box-shadow: 0 12px 30px rgb(11 20 38 / 35%); pointer-events: none; transform: translate(-50%, calc(-100% - 12px)); transition: left .18s, top .18s; white-space: nowrap; }
+    .tip small { color: #9db1d1; font-size: .58rem; font-weight: 600; }
+    .tip strong { font-size: .76rem; font-weight: 800; }
+    .tip em { color: #86efac; font-size: .58rem; font-weight: 800; }
+    .tip em.down { color: #fcd34d; }
+    .x-axis { display: flex; padding-top: 7px; color: var(--muted); font-size: .62rem; }
     .x-axis span { flex: 1; text-align: center; transition: color .15s; }
-    .x-axis span.is-active { color: #2b548f; font-weight: 800; }
+    .x-axis span.is-active { color: var(--navy); font-weight: 800; }
 
     /* ── Donut ── */
     .donut-wrap { display: grid; place-items: center; margin: 6px 0 14px; }
-    .donut { position: relative; display: grid; place-items: center; width: 132px; aspect-ratio: 1; border-radius: 50%; }
-    .donut::before { content: ''; position: absolute; inset: 17px; border-radius: 50%; background: #fff; box-shadow: inset 0 0 0 1px #edf1f7; }
+    .donut { position: relative; display: grid; width: 132px; aspect-ratio: 1; place-items: center; border-radius: 50%; }
+    .donut::before { content: ''; position: absolute; inset: 17px; border-radius: 50%; background: var(--surface); box-shadow: inset 0 0 0 1px var(--border-subtle); }
     .donut-center { position: relative; display: flex; flex-direction: column; align-items: center; }
-    .donut-center strong { color: #293b57; font: 800 22px 'Manrope', sans-serif; letter-spacing: -.04em; }
-    .donut-center small { margin-top: 1px; color: #9aa8ba; font-size: 7px; font-weight: 800; letter-spacing: .14em; }
+    .donut-center strong { color: var(--ink); font-size: 1.35rem; font-weight: 800; letter-spacing: -.03em; }
+    .donut-center small { margin-top: 1px; color: var(--muted); font-size: .5rem; font-weight: 800; letter-spacing: .14em; }
     .donut-legend { display: grid; gap: 4px; }
-    .donut-legend > div { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 6px; background: #f8fafd; color: #738197; font-size: 11px; }
+    .donut-legend > div { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 7px; background: var(--canvas); color: var(--ink-secondary); font-size: .68rem; }
     .donut-legend i { width: 8px; height: 8px; border-radius: 3px; background: var(--dot); }
-    .donut-legend strong { margin-left: auto; color: #3c4b63; font-weight: 800; }
+    .donut-legend strong { margin-left: auto; color: var(--ink); font-weight: 800; }
 
     /* ── Grille ── */
-    .grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 12px; align-items: start; }
-    .main, .side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+    .grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); align-items: start; gap: 10px; }
+    .main, .side { display: flex; min-width: 0; flex-direction: column; gap: 10px; }
 
     /* ── Listes ── */
     .rows { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
-    .row { display: flex; align-items: center; gap: 9px; padding: 7px 6px; border-radius: 7px; transition: background .15s; }
-    .row + .row { box-shadow: 0 -1px 0 var(--line); }
-    .row:hover { background: #f6f9fd; box-shadow: none; }
+    .row { display: flex; align-items: center; gap: 9px; padding: 7px 6px; border-radius: 8px; transition: background 140ms ease; }
+    .row + .row { box-shadow: 0 -1px 0 var(--border-subtle); }
+    .row:hover { background: var(--canvas); box-shadow: none; }
     .row:hover + .row { box-shadow: none; }
+    .row .btn { min-height: 26px; padding: 0 9px; }
     .row.is-done .row-text strong { color: var(--muted); text-decoration: line-through; }
-    .row-text { display: flex; flex: 1; flex-direction: column; gap: 1px; min-width: 0; }
-    .row-text strong { overflow: hidden; color: #37475e; font-size: 11.5px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
-    .row-text small { color: #9aa7b5; font-size: 10px; }
+    .row-text { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 1px; }
+    .row-text strong { overflow: hidden; color: var(--ink); font-size: .72rem; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+    .row-text small { color: var(--muted); font-size: .62rem; }
     .compact .row { padding: 6px; }
-    .compact .row-text strong { font-size: 11px; }
-    .empty { padding: 14px 8px; color: #8998aa; font-size: 11px; text-align: center; list-style: none; }
+    .empty { padding: 14px 8px; color: var(--muted); font-size: .7rem; text-align: center; list-style: none; }
 
-    .kind-icon { display: grid; place-items: center; width: 26px; height: 26px; flex: 0 0 26px; border-radius: 7px; background: #eaf1fc; color: #4e7cbd; font-size: 12px; font-weight: 800; }
-    .avatar { display: grid; place-items: center; width: 26px; height: 26px; flex: 0 0 26px; border-radius: 50%; background: linear-gradient(135deg, #e3ecf8, #cfdef2); color: #2f4f7a; font-size: 9px; font-weight: 800; }
-    .avatar.sm { width: 24px; height: 24px; flex-basis: 24px; font-size: 8px; }
-    .activity-dot { width: 8px; height: 8px; flex: 0 0 8px; margin: 0 5px; border-radius: 50%; box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 0%, transparent); }
-    .time { min-width: 38px; padding: 3px 0; border-radius: 5px; background: var(--tint); color: #2b548f; font-size: 10px; font-weight: 800; text-align: center; font-variant-numeric: tabular-nums; }
+    .kind-icon { display: grid; width: 26px; height: 26px; flex: 0 0 26px; place-items: center; border-radius: 8px; background: var(--navy-soft); color: var(--navy); }
+    .kind-icon app-meet-icon { width: 14px; height: 14px; }
+    .avatar { display: grid; width: 26px; height: 26px; flex: 0 0 26px; place-items: center; border-radius: 50%; background: var(--navy); color: #fff; font-size: .52rem; font-weight: 800; }
+    .avatar.sm { width: 24px; height: 24px; flex-basis: 24px; font-size: .48rem; }
+    .activity-dot { width: 8px; height: 8px; flex: 0 0 8px; margin: 0 5px; border-radius: 50%; }
+    .time { min-width: 40px; padding: 4px 0; border-radius: 8px; background: var(--navy-soft); color: var(--navy); font-size: .64rem; font-weight: 800; font-variant-numeric: tabular-nums; text-align: center; }
 
-    .progress { width: 80px; height: 4px; flex: 0 0 80px; overflow: hidden; border-radius: 4px; background: #e8edf5; }
-    .progress-bar { height: 100%; border-radius: 4px; background: linear-gradient(90deg, #315a9e, #6f9ae0); transition: width .6s ease; }
-    .progress.is-hot .progress-bar { background: linear-gradient(90deg, #d9a35a, #bb6d48); }
-    .pct { width: 30px; color: #35445c; font-size: 10px; font-weight: 800; text-align: right; font-variant-numeric: tabular-nums; }
-    .meter { height: 4px; margin-bottom: 8px; overflow: hidden; border-radius: 4px; background: #e8f0ee; }
-    .meter-bar { height: 100%; border-radius: 4px; background: linear-gradient(90deg, #69ae91, #49b88a); transition: width .4s ease; }
+    .progress { width: 80px; height: 4px; flex: 0 0 80px; overflow: hidden; border-radius: 4px; background: var(--navy-tint); }
+    .progress-bar { height: 100%; border-radius: 4px; background: var(--navy); transition: width .6s ease; }
+    .progress.is-hot .progress-bar { background: #f59e0b; }
+    .pct { width: 30px; color: var(--ink); font-size: .64rem; font-weight: 800; font-variant-numeric: tabular-nums; text-align: right; }
+    .meter { height: 4px; margin-bottom: 8px; overflow: hidden; border-radius: 4px; background: var(--navy-tint); }
+    .meter-bar { height: 100%; border-radius: 4px; background: var(--online); transition: width .4s ease; }
 
-    .badge { padding: 3px 7px; border-radius: 999px; font-size: 9px; font-weight: 800; white-space: nowrap; }
-    .badge.active, .badge.doc-valid { background: #e8f7ee; color: #27865c; }
-    .badge.pending, .badge.doc-pending { background: #fff3e7; color: #9d6b48; }
-    .badge.done { background: var(--tint); color: #2b548f; }
-    .badge.doc-missing { background: #fff1ec; color: #bb6d48; }
-    .tag { padding: 3px 7px; border-radius: 999px; background: #f0f4fa; color: var(--ink-2); font-size: 9px; font-weight: 700; white-space: nowrap; }
+    .badge { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 99px; background: var(--navy-soft); color: var(--ink-secondary); font-size: .58rem; font-weight: 750; white-space: nowrap; }
+    .badge i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+    .badge.active, .badge.live, .badge.doc-valid { background: #dcfce7; color: #15803d; }
+    .badge.upcoming, .badge.done { background: #dbeafe; color: #1d4ed8; }
+    .badge.pending, .badge.doc-pending { background: #fef3c7; color: #92400e; }
+    .badge.doc-missing { background: var(--danger-soft); color: var(--danger); }
+    .tag { padding: 1px 8px; border-radius: 99px; background: var(--navy-soft); color: var(--ink-secondary); font-size: .58rem; font-weight: 700; white-space: nowrap; }
+    .btn.wide { width: 100%; margin-top: 8px; }
 
-    /* ── Boutons ── */
-    .btn { padding: 5px 10px; border: 1px solid transparent; border-radius: 6px; font-size: 10.5px; font-weight: 700; white-space: nowrap; transition: transform .2s, background .2s, opacity .2s; }
-    .btn.primary { border-color: var(--primary); background: var(--primary); color: #fff; }
-    .btn.primary:hover:not(:disabled) { background: var(--primary-hover); transform: translateY(-1px); }
-    .btn.primary:disabled { opacity: .4; cursor: not-allowed; }
-    .btn.ghost { border-color: #dfe5ef; background: #fff; color: var(--ink-2); }
-    .btn.ghost:hover { background: #f0f4fa; }
-    .btn.ghost.danger:hover { border-color: #f1cfc2; background: #fff1ec; color: #bb6d48; }
-    .btn.wide { width: 100%; margin-top: 8px; padding: 7px; }
+    /* ── Recherche & filtres (onglets soulignés, comme Réunions) ── */
+    .search { display: flex; height: 32px; align-items: center; gap: 7px; margin-bottom: 8px; padding: 0 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--muted); }
+    .search:focus-within { border-color: var(--navy); box-shadow: 0 0 0 3px rgb(17 30 54 / 10%); }
+    .search svg { width: 14px; height: 14px; flex: 0 0 14px; }
+    .search input { min-width: 0; flex: 1; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: .74rem; }
+    .chips { display: flex; max-width: 100%; gap: 2px; margin-bottom: 8px; overflow-x: auto; border-bottom: 1px solid var(--border); }
+    .chip { display: inline-flex; align-items: center; gap: 6px; padding: 7px 10px 8px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font-size: .72rem; font-weight: 650; white-space: nowrap; cursor: pointer; }
+    .chip:hover { color: var(--navy); }
+    .chip em { min-width: 18px; padding: 0 5px; border-radius: 99px; background: var(--navy-tint); font-size: .6rem; line-height: 16px; text-align: center; }
+    .chip.is-active { border-bottom-color: var(--navy); color: var(--navy); }
+    .chip.is-active em { background: var(--navy); color: #fff; }
 
-    /* ── Recherche & onglets ── */
-    .search { display: flex; align-items: center; gap: 7px; height: 32px; margin-bottom: 8px; padding: 0 10px; border: 1px solid #dfe5ee; border-radius: 7px; background: #fff; transition: border-color .15s, box-shadow .15s; }
-    .search:focus-within { border-color: #93b6f1; box-shadow: 0 0 0 3px #93b6f133; }
-    .search svg { width: 14px; height: 14px; flex: 0 0 14px; color: #8591a2; }
-    .search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: #3f506b; font: inherit; font-size: 11.5px; }
-    .chips { display: flex; flex-wrap: wrap; gap: 2px; width: fit-content; max-width: 100%; margin-bottom: 8px; padding: 2px; border-radius: 8px; background: #f0f4fa; }
-    .chip { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border: 0; border-radius: 6px; background: transparent; color: #7b8aa0; font-size: 11px; font-weight: 600; transition: background .15s, color .15s, box-shadow .15s; }
-    .chip em { min-width: 16px; padding: 1px 4px; border-radius: 999px; background: #e1e8f3; color: #7b8aa0; font-size: 9px; font-weight: 800; text-align: center; }
-    .chip:hover { color: #2b548f; }
-    .chip.is-active { background: #fff; color: #2b548f; font-weight: 700; box-shadow: 0 1px 3px #233a5b1f; }
-    .chip.is-active em { background: var(--tint); color: #2b548f; }
-
-    .check { display: grid; place-items: center; width: 18px; height: 18px; flex: 0 0 18px; padding: 3px; border: 1.5px solid #c9d3e0; border-radius: 5px; background: #fff; color: transparent; transition: background .15s, border-color .15s; }
-    .check:hover { border-color: var(--primary); }
+    .check { display: grid; width: 18px; height: 18px; flex: 0 0 18px; place-items: center; padding: 3px; border: 1.5px solid #cbd5e1; border-radius: 5px; background: var(--surface); color: transparent; cursor: pointer; transition: background 140ms ease, border-color 140ms ease; }
+    .check:hover { border-color: var(--navy); }
     .check.is-on { border-color: var(--online); background: var(--online); color: #fff; }
 
     /* ── Annonces ── */
     .composer { display: flex; align-items: flex-end; gap: 7px; margin-bottom: 10px; }
-    .composer textarea { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid #dfe5ee; border-radius: 7px; background: #f8fafd; color: var(--ink); font: inherit; font-size: 11.5px; line-height: 1.45; resize: vertical; }
-    .composer textarea:focus { outline: 0; border-color: #93b6f1; background: #fff; }
+    .composer textarea { min-width: 0; flex: 1; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--canvas); color: var(--ink); font: inherit; font-size: .74rem; line-height: 1.45; resize: vertical; }
+    .composer textarea:focus { border-color: var(--navy); outline: 0; background: var(--surface); }
     .bubbles { display: flex; flex-direction: column; gap: 7px; margin: 0; padding: 0; list-style: none; }
-    .bubble { padding: 8px 11px 6px; border-left: 3px solid var(--accent); border-radius: 4px 7px 7px 4px; background: #f5f8fd; }
-    .bubble p { color: #4b5c75; font-size: 11.5px; line-height: 1.5; overflow-wrap: anywhere; }
-    .bubble time { display: block; margin-top: 3px; color: #a2adba; font-size: 9px; }
+    .bubble { padding: 8px 11px 6px; border-left: 3px solid var(--accent); border-radius: 4px 8px 8px 4px; background: var(--canvas); }
+    .bubble p { color: var(--ink-secondary); font-size: .72rem; line-height: 1.5; overflow-wrap: anywhere; }
+    .bubble time { display: block; margin-top: 3px; color: var(--muted); font-size: .58rem; }
 
-    /* ── Semaine (onglets) ── */
-    .week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; margin-bottom: 8px; padding: 3px; border-radius: 9px; background: #f0f4fa; }
-    .day { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 0 6px; border: 0; border-radius: 7px; background: transparent; color: var(--ink-2); transition: background .15s, box-shadow .15s; }
-    .day small { color: var(--muted); font-size: 8px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
-    .day strong { font: 800 12.5px 'Manrope', sans-serif; }
+    /* ── Semaine ── */
+    .week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; margin-bottom: 8px; padding: 2px; border-radius: 8px; background: var(--navy-tint); }
+    .day { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 0 6px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-secondary); cursor: pointer; transition: background 140ms ease; }
+    .day small { color: var(--muted); font-size: .5rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+    .day strong { font-size: .78rem; font-weight: 800; }
     .day i { width: 4px; height: 4px; border-radius: 50%; background: transparent; }
-    .day i.has { background: #a9bddc; }
-    .day:hover { background: #e6edf8; }
-    .day.is-today strong { color: var(--primary); }
-    .day.is-active { background: #fff; color: #2b548f; box-shadow: 0 1px 3px #233a5b1f; }
-    .day.is-active small { color: #2b548f; }
+    .day i.has { background: #94a3b8; }
+    .day:hover { background: rgb(255 255 255 / 55%); }
+    .day.is-today strong { color: var(--accent); }
+    .day.is-active { background: var(--surface); color: var(--navy); box-shadow: 0 1px 4px rgb(17 30 54 / 14%); }
     .day.is-active i.has { background: var(--accent); }
 
-    .presence { min-width: 62px; padding: 4px 9px; border: 1px solid #dfe5ef; border-radius: 999px; background: #fff; color: var(--muted); font-size: 9px; font-weight: 800; transition: background .15s; }
-    .presence:hover { background: #f0f4fa; }
-    .presence.is-present { border-color: #cdeedb; background: #e8f7ee; color: #27865c; }
-    .presence.is-absent { border-color: #f6d9cd; background: #fff1ec; color: #bb6d48; }
+    .presence { min-width: 62px; padding: 3px 9px; border: 1px solid var(--border); border-radius: 99px; background: var(--surface); color: var(--muted); font-size: .58rem; font-weight: 800; cursor: pointer; }
+    .presence:hover { background: var(--canvas); }
+    .presence.is-present { border-color: #bbf7d0; background: #dcfce7; color: #15803d; }
+    .presence.is-absent { border-color: #fecaca; background: var(--danger-soft); color: var(--danger); }
 
-    /* ── Focus ── */
-    .focus { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; overflow: hidden; border-radius: var(--radius); background: linear-gradient(135deg, #152239 0%, #1f3354 100%); color: #fff; box-shadow: 0 8px 22px #15223924; }
-    .focus::after { content: ''; position: absolute; right: -30px; top: -40px; width: 120px; height: 120px; border-radius: 50%; background: radial-gradient(circle, #4774c855, transparent 70%); }
-    .focus-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
-    .focus-chip { padding: 4px 7px; border-radius: 999px; background: #ffffff1a; color: #c9d8f2; font-size: 8px; font-weight: 800; letter-spacing: .08em; }
-    .focus strong { position: relative; font: 700 15px/1.4 'Manrope', sans-serif; letter-spacing: -.02em; }
-    .focus small { color: #90a7c6; font-size: 10px; }
+    /* ── Réunion à la une (même carte que dans Réunions) ── */
+    .spotlight { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 14px; border-radius: 12px; background: linear-gradient(145deg, var(--navy-hover), var(--navy-deep)); color: #fff; box-shadow: 0 10px 24px rgb(11 20 38 / 20%); }
+    .spotlight h2 { margin: 5px 0 0; font-size: .9rem; line-height: 1.35; }
+    .spotlight p { color: rgb(255 255 255 / 70%); font-size: .66rem; }
+    .spotlight .btn { align-self: stretch; margin-top: 8px; background: #fff; color: var(--navy); }
+    .spotlight .btn app-meet-icon { width: 13px; height: 13px; }
+    .spot-tag { padding: 2px 8px; border-radius: 99px; background: rgb(255 255 255 / 14%); font-size: .58rem; font-weight: 800; }
+    .spot-tag.live { background: var(--online); color: #062814; }
 
     /* ── Accès rapide ── */
     .quick { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-    .quick-btn { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border: 1px solid #e3e9f2; border-radius: 8px; background: #fff; color: inherit; text-align: left; transition: background .2s, border-color .2s, transform .2s; }
-    .quick-btn:hover { border-color: #cdd9ea; background: #f6f9fd; transform: translateY(-1px); }
-    .quick-icon { display: grid; place-items: center; width: 26px; height: 26px; flex: 0 0 26px; border-radius: 7px; background: #eaf1fc; font-size: 13px; }
-    .quick-text { display: flex; flex-direction: column; min-width: 0; }
-    .quick-text strong { color: #37475e; font-size: 11px; font-weight: 700; }
-    .quick-text small { color: #9aa7b5; font-size: 9px; }
+    .quick-btn { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); color: inherit; text-align: left; cursor: pointer; transition: background 140ms ease, border-color 140ms ease; }
+    .quick-btn:hover { border-color: #c7d2e5; background: var(--canvas); }
+    .quick-icon { display: grid; width: 26px; height: 26px; flex: 0 0 26px; place-items: center; border-radius: 8px; background: var(--navy-soft); color: var(--navy); }
+    .quick-icon app-meet-icon { width: 14px; height: 14px; }
+    .quick-text { display: flex; min-width: 0; flex-direction: column; }
+    .quick-text strong { color: var(--ink); font-size: .7rem; font-weight: 700; }
+    .quick-text small { color: var(--muted); font-size: .58rem; }
 
-    /* ── Toast ── */
-    .toast { position: fixed; z-index: 50; right: 18px; bottom: 18px; max-width: 320px; padding: 10px 14px; border-radius: 8px; background: #1d304b; color: #fff; font-size: 11.5px; box-shadow: 0 12px 30px #14203844; animation: toast-in .2s ease-out; }
-    @keyframes toast-in { from { opacity: 0; transform: translateY(10px); } }
-    @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+    @keyframes card-in { from { opacity: 0; transform: translateY(6px); } }
 
     /* ── Responsive ── */
     @media (max-width: 1100px) {
@@ -640,22 +638,38 @@ type StudentFilter = 'all' | 'active' | 'pending' | 'done';
       .connection { display: none; }
       .metrics { gap: 8px; }
       .metric-card { padding: 11px 12px 9px; }
-      .panel { padding: 12px; }
+      .panel { padding: 11px; }
       .plot, .chart-y { height: 150px; }
       .distribution-panel { display: block; }
       .donut-wrap { margin: 8px 0 12px; }
       .progress { width: 48px; flex-basis: 48px; }
       .quick { grid-template-columns: 1fr; }
       .row { flex-wrap: wrap; }
-      .toast { right: 10px; left: 10px; bottom: 12px; max-width: none; }
     }
-  `]
+  `,
+  ],
 })
 export class DashboardPageComponent {
   readonly auth = inject(AuthService);
   readonly user = this.auth.currentUser;
   readonly role = this.auth.role;
-  private readonly sanitizer = inject(DomSanitizer);
+  private readonly router = inject(Router);
+  private readonly meetingsService = inject(MeetingsService);
+
+  // ───────── Réunions (mêmes données et mêmes règles que la page Réunions) ─────────
+  /** Réunions en direct puis à venir, sans les terminées. */
+  readonly activeMeetings = computed(() =>
+    this.meetingsService
+      .meetings()
+      .filter((m) => m.status !== 'ended')
+      .sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status]),
+  );
+  readonly liveCount = computed(() => this.activeMeetings().filter((m) => m.status === 'live').length);
+  readonly spotlight = computed(() => this.activeMeetings()[0] ?? null);
+
+  openMeetings(): void {
+    void this.router.navigate([MEETINGS_ROUTE]);
+  }
 
   // ───────── Général ─────────
   private readonly now = new Date();
@@ -672,19 +686,15 @@ export class DashboardPageComponent {
     this.toastTimer = setTimeout(() => this.toast.set(null), 2400);
   }
 
-  safe(html: string): SafeHtml {
-    return this.sanitizer.bypassSecurityTrustHtml(html);
-  }
-
   initials(name: string): string {
     return name.split(' ').map((p) => p[0]).slice(0, 2).join('').toUpperCase();
   }
 
   roleLabel(): string {
     const map: Record<string, string> = {
-      student: '🎓 Espace Étudiant',
-      teacher: '📚 Espace Enseignant',
-      manager: '🏢 Espace Manager',
+      student: 'Espace Étudiant',
+      teacher: 'Espace Enseignant',
+      manager: 'Espace Manager',
     };
     return map[this.role() ?? ''] ?? '';
   }
@@ -900,10 +910,10 @@ export class DashboardPageComponent {
   readonly pipelineGradient = computed(() => {
     const p = this.pipeline();
     const total = p.new + p.approved + p.rejected;
-    if (!total) return '#e8edf5';
+    if (!total) return '#e3e8f2';
     const a = (p.new / total) * 100;
     const b = a + (p.approved / total) * 100;
-    return `conic-gradient(#4b74c7 0 ${a}%, #49b88a ${a}% ${b}%, #c5cfdf ${b}% 100%)`;
+    return `conic-gradient(#3b82f6 0 ${a}%, #22c55e ${a}% ${b}%, #cbd5e1 ${b}% 100%)`;
   });
 
   readonly teacherLoad = [
@@ -938,6 +948,12 @@ export class DashboardPageComponent {
 
   // ───────── Hero, stats, raccourcis ─────────
   readonly heroHint = computed(() => {
+    const live = this.liveCount();
+    const meetingHint = live ? ` · ${live} réunion${live > 1 ? 's' : ''} en direct` : '';
+    return this.roleHint() + meetingHint;
+  });
+
+  private readonly roleHint = computed(() => {
     switch (this.role()) {
       case 'student': {
         const left = this.tasks().length - this.tasksDone();
@@ -952,19 +968,9 @@ export class DashboardPageComponent {
   });
 
   readonly statsCards = computed(() => {
-    const ICON = {
-      book: '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
-      file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>',
-      check: '<polyline points="20 6 9 17 4 12"/>',
-      bars: '<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>',
-      users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>',
-      users2: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
-      cal: '<rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
-      money: '<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
-      pen: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
-    };
+    const ICON: Record<'book' | 'file' | 'check' | 'bars' | 'users' | 'users2' | 'cal' | 'money' | 'pen', IconName> = { book: 'book', file: 'file', check: 'check', bars: 'bars', users: 'users', users2: 'users', cal: 'calendar', money: 'money', pen: 'pen' };
     type Tone = 'positive' | 'negative' | 'neutral';
-    const BLUE = '#315a9e', SKY = '#4e7cbd', AMBER = '#c18b42', GREEN = '#319166';
+    const BLUE = '#111e36', SKY = '#3b82f6', AMBER = '#f59e0b', GREEN = '#22c55e';
 
     if (this.role() === 'student') {
       const left = this.tasks().length - this.tasksDone();
@@ -993,22 +999,22 @@ export class DashboardPageComponent {
   readonly quickActions = computed(() => {
     switch (this.role()) {
       case 'student': return [
-        { title: 'Documents',  sub: 'Déposer un fichier', emoji: '📄' },
-        { title: 'Messages',   sub: 'Mes conseillers',    emoji: '💬' },
-        { title: 'Ressources', sub: 'Supports de cours',  emoji: '📚' },
-        { title: 'Paiements',  sub: 'Mes échéances',      emoji: '💳' },
+        { title: 'Documents',  sub: 'Déposer un fichier', icon: 'file' as IconName },
+        { title: 'Messages',   sub: 'Mes conseillers',    icon: 'chat' as IconName },
+        { title: 'Ressources', sub: 'Supports de cours',  icon: 'book' as IconName },
+        { title: 'Paiements',  sub: 'Mes échéances',      icon: 'money' as IconName },
       ];
       case 'teacher': return [
-        { title: 'Créer un cours', sub: 'Nouvelle session',  emoji: '➕' },
-        { title: 'Notes',          sub: 'Saisir les notes',  emoji: '📝' },
-        { title: 'Messages',       sub: 'Étudiants',         emoji: '💬' },
-        { title: 'Ressources',     sub: 'Partager un fichier', emoji: '📎' },
+        { title: 'Créer un cours', sub: 'Nouvelle session',  icon: 'plus' as IconName },
+        { title: 'Notes',          sub: 'Saisir les notes',  icon: 'notes' as IconName },
+        { title: 'Messages',       sub: 'Étudiants',         icon: 'chat' as IconName },
+        { title: 'Ressources',     sub: 'Partager un fichier', icon: 'copy' as IconName },
       ];
       default: return [
-        { title: 'Inscriptions', sub: 'Nouveaux dossiers', emoji: '📝' },
-        { title: 'Paiements',    sub: 'Suivi financier',   emoji: '💳' },
-        { title: 'Équipe',       sub: 'Enseignants',       emoji: '👥' },
-        { title: 'Rapports',     sub: 'Exporter',          emoji: '📊' },
+        { title: 'Inscriptions', sub: 'Nouveaux dossiers', icon: 'notes' as IconName },
+        { title: 'Paiements',    sub: 'Suivi financier',   icon: 'money' as IconName },
+        { title: 'Équipe',       sub: 'Enseignants',       icon: 'users' as IconName },
+        { title: 'Rapports',     sub: 'Exporter',          icon: 'bars' as IconName },
       ];
     }
   });
