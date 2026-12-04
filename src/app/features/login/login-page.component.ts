@@ -2,6 +2,7 @@ import { Component, signal, inject, Input, Output, EventEmitter } from '@angular
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../core/services/auth.service';
+import { tap } from 'rxjs';
 
 interface DemoAccount {
   role: string;
@@ -487,14 +488,17 @@ export class LoginPageComponent {
     this.error.set(false);
     this.loading.set(true);
 
-    setTimeout(() => {
-      const ok = this.auth.login(this.email, this.password);
-      this.loading.set(false);
-      if (ok) {
-        if (this.modal) { this.dismissed.emit(); } else { this.router.navigate(['/dashboard']); }
-      } else {
-        this.error.set(true);
-      }
-    }, 600);
+    this.auth.login(this.email, this.password).pipe(
+      tap({
+        next: () => {
+          this.loading.set(false);
+          if (this.modal) { this.dismissed.emit(); } else { this.router.navigate(['/dashboard']); }
+        },
+        error: () => {
+          this.loading.set(false);
+          this.error.set(true);
+        },
+      })
+    ).subscribe();
   }
 }
