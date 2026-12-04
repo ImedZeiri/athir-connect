@@ -2144,3 +2144,415 @@ $bp-phone: 560px;
     }
   }
 }
+
+/* ============================================================
+   9. CRÉER / PLANIFIER UNE RÉUNION — panneau compact et raffiné
+   Portée : .create-menu uniquement (public ET connecté).
+   Spécificité volontairement supérieure aux règles .is-auth.
+   Tailles réduites : panneau 400px, champs 32px, texte 12px.
+   ============================================================ */
+
+.site-header .join-dropdown.create-menu {
+  --cm-radius: 8px;
+  --cm-border: #e3e8f2;
+  --cm-soft: #eef2f8;
+  --cm-muted: #64748b;
+
+  width: min(400px, calc(100vw - 24px));
+  min-width: 0;
+  max-block-size: min(78dvh, 600px);
+  padding: 0;
+  border-color: var(--cm-border);
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(17 30 54 / 6%), 0 20px 44px -18px rgb(17 30 54 / 36%);
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e6 transparent;
+
+  /* ----- En-tête collant ----- */
+  .join-dropdown-head {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 3;
+    gap: 10px;
+    margin: 0;
+    padding: 10px 12px;
+    border-radius: 14px 14px 0 0;
+    border-bottom: 1px solid var(--cm-border);
+    background:
+      linear-gradient(135deg, var(--role-soft), transparent 70%),
+      rgb(255 255 255 / 94%);
+    backdrop-filter: blur(8px);
+
+    .user-avatar.large {
+      width: 30px;
+      height: 30px;
+      border-radius: 9px;
+      font-size: $fs-small;
+    }
+
+    .user-avatar svg {
+      @include icon(14px, 1.6);
+    }
+
+    .user-name {
+      font-size: 13px;
+    }
+
+    .user-email {
+      color: var(--cm-muted);
+      font-size: $fs-micro;
+      line-height: 1.25;
+    }
+  }
+
+  .join-modal-close {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+
+    svg {
+      @include icon(11px, 1.7);
+    }
+
+    &:hover {
+      background: var(--cm-soft);
+    }
+
+    &:active {
+      transform: scale(0.94);
+    }
+  }
+
+  /* ----- Corps ----- */
+  .join-form {
+    gap: 10px;
+    padding: 10px 12px 2px;
+  }
+
+  /* ----- Onglets : contrôle segmenté compact ----- */
+  .create-mode {
+    gap: 2px;
+    margin: 10px 12px 0;
+    padding: 2px;
+    border: 0;
+    border-radius: 9px;
+    background: var(--cm-soft);
+    box-shadow: inset 0 0 0 1px rgb(17 30 54 / 5%);
+  }
+
+  .mode-option {
+    min-height: 26px;
+    padding: 4px 10px;
+    border-radius: 7px;
+    color: var(--cm-muted);
+    font-size: $fs-small;
+    font-weight: 600;
+    transition: color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+
+    &::after {
+      display: none;
+    }
+
+    &:hover:not(.is-selected) {
+      color: $navy;
+      background: rgb(255 255 255 / 60%);
+    }
+
+    &.is-selected {
+      color: $navy;
+      background: #fff;
+      box-shadow: 0 1px 2px rgb(17 30 54 / 10%), 0 3px 8px -3px rgb(17 30 54 / 16%);
+    }
+  }
+
+  /* ----- Champs ----- */
+  .join-field {
+    gap: 4px;
+
+    .join-field-label {
+      color: $navy;
+      font-size: $fs-micro;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      text-transform: none;
+    }
+
+    input,
+    textarea {
+      min-height: 32px;
+      padding: 5px 10px;
+      border: 1px solid var(--cm-border);
+      border-radius: var(--cm-radius);
+      font-size: $fs-ui;
+      background: #fff;
+      box-shadow: inset 0 1px 2px rgb(17 30 54 / 4%);
+
+      &:hover:not(:focus):not(:disabled) {
+        border-color: #cbd5e6;
+      }
+
+      &:focus {
+        border-color: var(--role);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--role) 16%, transparent);
+      }
+    }
+
+    textarea {
+      min-height: 56px;
+      line-height: 1.4;
+    }
+
+    .join-error {
+      font-size: $fs-micro;
+    }
+  }
+
+  .field-optional {
+    color: #94a3b8;
+    font-weight: 500;
+  }
+
+  .title-counter {
+    margin-top: -2px;
+    color: #94a3b8;
+    font-size: 9.5px;
+  }
+
+  .config-hint {
+    color: var(--cm-muted);
+    font-size: $fs-micro;
+    line-height: 1.35;
+  }
+
+  .schedule-fields {
+    gap: 8px;
+  }
+
+  /* ----- Options avancées : carte repliable ----- */
+  .meeting-options {
+    overflow: hidden;
+    border: 1px solid var(--cm-border);
+    border-radius: 10px;
+    background: #fafbfe;
+    transition: border-color 150ms ease, background-color 150ms ease;
+
+    &[open] {
+      border-color: #cfd8e8;
+      background: #fff;
+    }
+
+    > summary {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px;
+      font-size: $fs-small;
+      list-style: none;
+      user-select: none;
+
+      &::-webkit-details-marker {
+        display: none;
+      }
+
+      &::after {
+        flex: 0 0 auto;
+        width: 6px;
+        height: 6px;
+        border-inline-end: 1.5px solid var(--cm-muted);
+        border-block-end: 1.5px solid var(--cm-muted);
+        content: "";
+        transform: translateY(-2px) rotate(45deg);
+        transition: transform 180ms ease;
+      }
+    }
+
+    &[open] > summary {
+      border-bottom: 1px solid var(--cm-border);
+
+      &::after {
+        transform: translateY(1px) rotate(-135deg);
+      }
+    }
+  }
+
+  .meeting-options-body {
+    gap: 10px;
+    padding: 10px 12px 12px;
+  }
+
+  .create-checks {
+    gap: 0;
+    padding-top: 8px;
+
+    .toggle-check:not(:first-child) {
+      margin-top: 0;
+    }
+  }
+
+  .toggle-check {
+    min-height: 28px;
+    margin-inline: -6px;
+    padding: 3px 6px;
+    border-radius: 6px;
+    font-size: $fs-small;
+    transition: background-color 150ms ease;
+
+    &:hover {
+      background: var(--cm-soft);
+    }
+
+    input[type="checkbox"] {
+      width: 13px;
+      height: 13px;
+    }
+  }
+
+  .recurrence-select {
+    min-height: 30px;
+    font-size: $fs-small;
+    border-radius: var(--cm-radius);
+  }
+
+  /* ----- Récapitulatif & identifiants ----- */
+  .meeting-summary {
+    padding: 10px 12px;
+    border-color: var(--cm-border);
+    border-radius: 10px;
+    background: linear-gradient(180deg, #fafbfe, #fff);
+
+    .summary-title {
+      margin-bottom: 6px;
+      font-size: 13px;
+    }
+
+    dl {
+      gap: 0;
+    }
+
+    dl > div {
+      padding-block: 5px;
+      border-top: 1px dashed var(--cm-border);
+      font-size: $fs-small;
+
+      &:first-child {
+        border-top: 0;
+      }
+    }
+
+    dt {
+      color: var(--cm-muted);
+      font-size: $fs-small;
+    }
+
+    dd {
+      font-size: $fs-small;
+      font-weight: 600;
+    }
+  }
+
+  .created-time {
+    font-size: $fs-small;
+  }
+
+  .cred-row {
+    gap: 4px 6px;
+
+    .cred-value {
+      padding: 7px 10px;
+      border: 1.5px dashed #cfd8e8;
+      border-radius: var(--cm-radius);
+      background: #f5f7fb;
+      font-size: 13px;
+      letter-spacing: 0.06em;
+    }
+
+    .cred-copy {
+      min-height: 32px;
+      padding-inline: 10px;
+      border-radius: var(--cm-radius);
+      font-size: $fs-small;
+    }
+  }
+
+  .invite-copy {
+    min-height: 32px;
+    padding: 6px 12px;
+    border-radius: var(--cm-radius);
+    font-size: $fs-small;
+  }
+
+  .created-msg,
+  .join-form-error,
+  .join-pending {
+    padding: 7px 10px;
+    border-radius: var(--cm-radius);
+    font-size: $fs-small;
+    line-height: 1.4;
+  }
+
+  /* ----- Barre d'actions collante ----- */
+  .join-actions {
+    position: sticky;
+    inset-block-end: 0;
+    z-index: 3;
+    gap: 6px;
+    margin: 4px 0 0;
+    padding: 8px 12px 10px;
+    border-top: 1px solid var(--cm-border);
+    border-radius: 0 0 14px 14px;
+    background: rgb(255 255 255 / 94%);
+    backdrop-filter: blur(8px);
+
+    .join-submit,
+    .create-submit {
+      min-height: 32px;
+      padding-inline: 14px;
+      border-radius: var(--cm-radius);
+      font-size: $fs-ui;
+    }
+
+    .dropdown-item {
+      min-height: 32px;
+      padding-inline: 10px;
+      border: 1px solid var(--cm-border);
+      border-radius: var(--cm-radius);
+      font-size: $fs-ui;
+      color: var(--cm-muted);
+      background: #fff;
+      text-align: center;
+
+      &:hover {
+        color: $navy;
+        background: var(--cm-soft);
+      }
+    }
+  }
+
+  /* ----- Mobile : bottom sheet, cibles tactiles raisonnables ----- */
+  @include below($bp-form) {
+    width: auto;
+    border-radius: 16px;
+
+    .join-form {
+      padding-inline: 12px;
+    }
+
+    .join-field input,
+    .join-field textarea {
+      min-height: 36px;
+      font-size: 13px;   // évite le zoom automatique d'iOS
+    }
+
+    .join-actions {
+      padding-block-end: max(10px, env(safe-area-inset-bottom));
+
+      .join-submit,
+      .create-submit,
+      .dropdown-item {
+        min-height: 38px;
+      }
+    }
+  }
+}

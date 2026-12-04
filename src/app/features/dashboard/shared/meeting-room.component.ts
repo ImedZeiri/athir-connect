@@ -1,6 +1,7 @@
 import {
   Component,
   computed,
+  effect,
   ElementRef,
   EventEmitter,
   HostListener,
@@ -10,6 +11,7 @@ import {
   OnInit,
   Output,
   signal,
+  untracked,
 } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { AuthService } from '../../../core/services/auth.service';
@@ -27,6 +29,7 @@ import {
 import { MeetingAttachmentsService } from '../../../core/services/meeting-attachments.service';
 import { MeetingAttachmentsComponent } from './meeting-attachments.component';
 import { WhiteboardComponent } from './whiteboard.component';
+import { canModerateTarget, isModerator, ModerationAction, ModerationCommand } from './meeting-permissions';
 
 interface Participant {
   id: string;
@@ -196,9 +199,11 @@ const DEMO_GUESTS: Omit<Participant, 'isLocal' | 'handUp'>[] = [
                       [value]="peopleQuery()" (input)="peopleQuery.set(value($event))" />
                     @if (canModerate()) {
                       <div class="row">
-                        <button type="button" class="btn btn-soft" (click)="muteAll()">Couper tous les micros</button>
+                        <button type="button" class="btn btn-soft" (click)="muteAll()" [disabled]="!liveMics()">Couper les micros</button>
+                        <button type="button" class="btn btn-soft" (click)="stopAllCameras()" [disabled]="!liveCameras()">Couper les caméras</button>
                         <button type="button" class="btn btn-outline" (click)="lowerHands()" [disabled]="!handCount()">Baisser les mains</button>
                       </div>
+                      <p class="hint">Vous pouvez couper un micro ou une caméra. Seul le participant peut les réactiver.</p>
                     }
                     <ul>
                       @for (p of visiblePeople(); track p.id) {
@@ -206,17 +211,27 @@ const DEMO_GUESTS: Omit<Participant, 'isLocal' | 'handUp'>[] = [
                           <span class="avatar">{{ p.initials }}<i></i></span>
                           <span class="person"><strong>{{ p.name }}</strong><small>{{ p.role }}{{ p.handUp ? ' · main levée' : '' }}</small></span>
                           @if (canModerate() && !p.isLocal) {
-                            <button type="button" class="mini" [class.off]="!p.micOn" (click)="toggleGuest(p.id, 'micOn')" [attr.aria-label]="(p.micOn ? 'Couper le micro de ' : 'Réactiver le micro de ') + p.name">
+                            <button type="button" class="mini" [class.off]="!p.micOn" [disabled]="!p.micOn" (click)="disableGuest(p.id, 'disable-mic')"
+                              [attr.aria-label]="p.micOn ? 'Couper le micro de ' + p.name : 'Micro de ' + p.name + ' coupé'"
+                              [title]="p.micOn ? 'Couper le micro' : 'Micro coupé : seul le participant peut le réactiver'">
                               <app-meet-icon [name]="p.micOn ? 'mic' : 'micOff'" />
                             </button>
-                            <button type="button" class="mini" [class.off]="!p.cameraOn" (click)="toggleGuest(p.id, 'cameraOn')" [attr.aria-label]="(p.cameraOn ? 'Couper la caméra de ' : 'Réactiver la caméra de ') + p.name">
+                            <button type="button" class="mini" [class.off]="!p.cameraOn" [disabled]="!p.cameraOn" (click)="disableGuest(p.id, 'disable-camera')"
+                              [attr.aria-label]="p.cameraOn ? 'Couper la caméra de ' + p.name : 'Caméra de ' + p.name + ' coupée'"
+                              [title]="p.cameraOn ? 'Couper la caméra' : 'Caméra coupée : seul le participant peut la réactiver'">
                               <app-meet-icon [name]="p.cameraOn ? 'camera' : 'cameraOff'" />
                             </button>
-                            <button type="button" class="mini danger" (click)="removeGuest(p.id)" [attr.aria-label]="'Retirer ' + p.name" title="Retirer">
+                            @if (p.handUp) {
+                              <button type="button" class="mini" (click)="lowerHand(p.id)" [attr.aria-label]="'Baisser la main de ' + p.name" title="Baisser la main">
+                                <app-meet-icon name="hand" />
+                              </button>
+                            }
+                            <button type="button" class="mini danger" (click)="askRemove(p)" [attr.aria-label]="'Retirer ' + p.name" title="Retirer de la salle">
                               <app-meet-icon name="close" />
                             </button>
                           } @else {
-                            <app-meet-icon [name]="p.micOn ? 'mic' : 'micOff'" />
+                            <app-meet-icon [name]="p.micOn ? 'mic' : 'micOff'" role="img" [attr.aria-label]="p.micOn ? 'Micro actif' : 'Micro coupé'" />
+                            <app-meet-icon [name]="p.cameraOn ? 'camera' : 'cameraOff'" role="img" [attr.aria-label]="p.cameraOn ? 'Caméra active' : 'Caméra coupée'" />
                           }
                         </li>
                       } @empty {
@@ -271,9 +286,11 @@ const DEMO_GUESTS: Omit<Participant, 'isLocal' | 'handUp'>[] = [
             <button type="button" class="control" [class.active]="screenStream()" (click)="toggleScreen()" [attr.aria-pressed]="!!screenStream()" title="Partager l’écran (S)">
               <span class="orb"><app-meet-icon name="screen" /></span><small>Partager</small>
             </button>
-            <button type="button" class="control" [class.active]="whiteboardOpen()" (click)="toggleWhiteboard()" [attr.aria-pressed]="whiteboardOpen()" title="Tableau blanc (W)">
-              <span class="orb"><app-meet-icon name="board" /></span><small>Tableau</small>
-            </button>
+            @if (canModerate()) {
+              <button type="button" class="control" [class.active]="whiteboardOpen()" (click)="toggleWhiteboard()" [attr.aria-pressed]="whiteboardOpen()" title="Tableau blanc (W)">
+                <span class="orb"><app-meet-icon name="board" /></span><small>Tableau</small>
+              </button>
+            }
             <button type="button" class="control" [class.active]="handUp()" (click)="toggleHand()" [attr.aria-pressed]="handUp()" title="Lever la main (H)">
               <span class="orb"><app-meet-icon name="hand" /></span><small>Main</small>
             </button>
@@ -289,9 +306,11 @@ const DEMO_GUESTS: Omit<Participant, 'isLocal' | 'handUp'>[] = [
                 </div>
               }
             </div>
-            <button type="button" class="control" [class.off]="recording()" (click)="toggleRecording()" [attr.aria-pressed]="recording()">
+            @if (canModerate()) {
+            <button type="button" class="control" [class.off]="recording()" (click)="toggleRecording()" [attr.aria-pressed]="recording()" title="Enregistrer la réunion (micro et caméra facultatifs)">
               <span class="orb"><app-meet-icon name="record" /></span><small>{{ recording() ? 'Arrêter' : 'Enregistrer' }}</small>
             </button>
+            }
             <button type="button" class="control leave" (click)="requestLeave()">
               <span class="orb"><app-meet-icon name="leave" /></span><small>Quitter</small>
             </button>
@@ -356,13 +375,25 @@ const DEMO_GUESTS: Omit<Participant, 'isLocal' | 'handUp'>[] = [
           <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="leave-title" (click)="$event.stopPropagation()">
             <span class="kicker">Réunion</span>
             <h2 id="leave-title">Quitter la salle ?</h2>
-            <p>{{ recording() ? 'L’enregistrement en cours sera arrêté et téléchargé.' : 'Votre tableau blanc est joint à la réunion et vos notes restent sauvegardées sur cet appareil.' }}</p>
+            <p>{{ recording() ? 'L’enregistrement en cours sera arrêté et téléchargé.' : canModerate() ? 'Votre tableau blanc est joint à la réunion et vos notes restent sauvegardées sur cet appareil.' : 'Vos notes restent sauvegardées sur cet appareil.' }}</p>
             <div class="dialog-actions">
               <button type="button" class="btn btn-outline" (click)="confirmLeave.set(false)">Rester</button>
-              @if (role() === 'manager') {
+              @if (canEnd()) {
                 <button type="button" class="btn btn-danger-soft" (click)="endForAll()">Terminer la réunion</button>
               }
               <button type="button" class="btn btn-danger" (click)="leave()">Quitter</button>
+            </div>
+          </section>
+        </div>
+      }
+      @if (removal(); as target) {
+        <div class="backdrop" (click)="removal.set(null)">
+          <section class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="remove-title" (click)="$event.stopPropagation()">
+            <h2 id="remove-title">Retirer {{ target.name }} ?</h2>
+            <p>Cette personne sera sortie de la salle.</p>
+            <div class="dialog-actions">
+              <button type="button" class="btn btn-outline" (click)="removal.set(null)">Annuler</button>
+              <button type="button" class="btn btn-danger" (click)="removeGuest(target.id)">Retirer</button>
             </div>
           </section>
         </div>
@@ -440,7 +471,7 @@ const DEMO_GUESTS: Omit<Participant, 'isLocal' | 'handUp'>[] = [
       .grid.focused .tile { grid-column: 2; }
       .grid.focused .tile.pinned { grid-column: 1; grid-row: 1 / -1; }
       .grid.sharing { flex: 0 0 104px; grid-auto-flow: column; grid-auto-columns: 160px; justify-content: safe center; }
-      .tile { position: relative; min-width: 0; min-height: 0; overflow: hidden; border: 2px solid rgb(255 255 255 / 6%); border-radius: 11px; background: var(--navy); transition: border-color 150ms ease; border-width: 1.5px; border-style: solid; }
+      .tile { position: relative; min-width: 0; min-height: 0; overflow: hidden; border: 1.5px solid rgb(255 255 255 / 6%); border-radius: 11px; background: var(--navy); transition: border-color 150ms ease; }
       .tile.pinned { border-color: var(--accent); }
       .tile.speaking { border-color: var(--online); }
       .tile video { position: absolute; inset: 0; }
@@ -471,8 +502,8 @@ const DEMO_GUESTS: Omit<Participant, 'isLocal' | 'handUp'>[] = [
       .side-close:hover { background: var(--navy-tint); }
       .panel { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 7px; padding: 8px; }
       .field { width: 100%; padding: 6px 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--canvas); color: var(--ink); font: inherit; font-size: .72rem; }
-      .row { display: flex; gap: 5px; }
-      .row .btn { flex: 1 1 auto; padding: 0 6px; font-size: .64rem; white-space: nowrap; }
+      .row { display: flex; flex-wrap: wrap; gap: 5px; }
+      .row .btn { flex: 1 1 auto; min-height: 28px; padding: 0 6px; font-size: .64rem; white-space: nowrap; }
       ul { min-height: 0; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
       li { display: flex; align-items: center; gap: 6px; padding: 6px 1px; border-bottom: 1px solid var(--border-subtle); color: var(--muted); }
       .person { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 0; }
@@ -480,6 +511,8 @@ const DEMO_GUESTS: Omit<Participant, 'isLocal' | 'handUp'>[] = [
       .person small { font-size: .62rem; }
       .mini { display: grid; width: 25px; height: 25px; flex: 0 0 25px; place-items: center; padding: 0; border: 0; border-radius: 7px; background: var(--navy-soft); color: var(--navy); cursor: pointer; }
       .mini.off, .mini.danger { background: var(--danger-soft); color: var(--danger); }
+      .mini:disabled { cursor: default; opacity: .65; }
+      button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       .hint { margin: 0; color: var(--muted); font-size: .64rem; }
       .messages { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 8px; overflow-y: auto; }
       .bubble { align-self: flex-end; max-width: 88%; padding: 6px 9px; border-radius: 14px 14px 4px 14px; background: var(--navy); color: #fff; }
@@ -523,6 +556,8 @@ const DEMO_GUESTS: Omit<Participant, 'isLocal' | 'handUp'>[] = [
       @keyframes slide { from { opacity: 0; transform: translateX(16px); } }
       @keyframes rise { 0% { opacity: 0; transform: translate(-50%, 20px) scale(.6); } 20% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -90px) scale(1.2); } }
 
+      @media (prefers-reduced-motion: reduce) { .tile, .side, .reaction, .rec-pill span { animation-duration: 1ms; animation-iteration-count: 1; } }
+
       @media (max-width: 1100px) {
         .dock { display: flex; flex-wrap: wrap; justify-content: center; }
         .head-btn .label { display: none; }
@@ -556,6 +591,8 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
   @Input({ required: true }) meeting!: Meeting;
   @Output() closed = new EventEmitter<void>();
   @Output() ended = new EventEmitter<void>();
+  /** Commandes de modération à transmettre au serveur, qui doit revérifier le rôle de l’émetteur. */
+  @Output() moderation = new EventEmitter<ModerationCommand>();
 
   private readonly auth = inject(AuthService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -563,7 +600,9 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
   private readonly attachments = inject(MeetingAttachmentsService);
   readonly role = this.auth.role;
   readonly attachmentCount = computed(() => this.attachments.count(this.meeting.id));
-  readonly canModerate = computed(() => this.role() === 'teacher' || this.role() === 'manager');
+  readonly canModerate = computed(() => isModerator(this.role()));
+  readonly canEnd = computed(() => this.role() === 'manager');
+  readonly removal = signal<Participant | null>(null);
 
   readonly joined = signal(false);
   readonly cameraStream = signal<MediaStream | null>(null);
@@ -593,8 +632,13 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
   readonly peopleQuery = signal('');
   readonly visiblePeople = computed(() => {
     const query = this.peopleQuery().trim().toLocaleLowerCase();
-    return this.participants().filter((p) => !query || p.name.toLocaleLowerCase().includes(query));
+    // Les mains levées apparaissent en premier.
+    return this.participants()
+      .filter((p) => !query || p.name.toLocaleLowerCase().includes(query))
+      .sort((a, b) => Number(b.handUp) - Number(a.handUp));
   });
+  readonly liveMics = computed(() => this.guests().filter((g) => g.micOn).length);
+  readonly liveCameras = computed(() => this.guests().filter((g) => g.cameraOn).length);
   readonly handCount = computed(() => this.participants().filter((p) => p.handUp).length);
   readonly layoutMode = computed(() => {
     if (this.screenStream()) return 'sharing';
@@ -637,7 +681,7 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     { key: 'M', label: 'Activer ou couper le micro' },
     { key: 'V', label: 'Activer ou couper la caméra' },
     { key: 'S', label: 'Partager l’écran' },
-    { key: 'W', label: 'Ouvrir le tableau blanc' },
+    { key: 'W', label: 'Ouvrir le tableau blanc (enseignant et manager)' },
     { key: 'H', label: 'Lever ou baisser la main' },
     { key: 'F', label: 'Plein écran' },
     { key: 'P / C / N / J', label: 'Membres, messages, notes ou fichiers' },
@@ -650,6 +694,8 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
   ];
 
   private readonly pending = new Set<Device>();
+  /** Incrémenté à chaque coupure imposée : annule une demande d’accès encore en attente. */
+  private readonly revoked: Record<Device, number> = { camera: 0, mic: 0, screen: 0 };
   private destroyed = false;
   private clockTimer?: ReturnType<typeof setInterval>;
   private toastTimer?: ReturnType<typeof setTimeout>;
@@ -657,6 +703,18 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
   private meterTimer?: ReturnType<typeof setInterval>;
   private audioContext?: AudioContext;
   private recorder?: MediaRecorder;
+  /** Enregistrement « scène » : canvas + mixage audio, indépendants du micro et de la caméra. */
+  private recDrawTimer?: ReturnType<typeof setInterval>;
+  /** Cadenceur dans un Worker : les minuteries d’un onglet en arrière-plan (ex. pendant un partage) sont ralenties, pas celles d’un Worker. */
+  private recWorker?: Worker;
+  private recAudio?: { context: AudioContext; destination: MediaStreamAudioDestinationNode; mic?: MediaStreamAudioSourceNode };
+  private readonly recVideos = new Map<'screen' | 'camera', HTMLVideoElement>();
+  private recStartedAt = 0;
+  /** Branche / débranche le micro dans l’enregistrement en cours, sans l’interrompre. */
+  private readonly recMicSync = effect(() => {
+    const mic = this.micStream();
+    untracked(() => this.syncRecordingMic(mic));
+  });
 
   get myName(): string {
     return this.auth.currentUser()?.name || 'Vous';
@@ -696,7 +754,8 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
   onKey(event: KeyboardEvent): void {
     if (event.key === 'Escape') {
       // Ferme d’abord la fenêtre ou le menu ouvert, puis le panneau latéral.
-      if (this.showHelp() || this.confirmLeave() || this.reactionsOpen() || this.showSettings()) {
+      if (this.showHelp() || this.confirmLeave() || this.reactionsOpen() || this.showSettings() || this.removal()) {
+        this.removal.set(null);
         this.showSettings.set(false);
         this.showHelp.set(false);
         this.confirmLeave.set(false);
@@ -707,7 +766,7 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
       return;
     }
     if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || isTypingTarget(event.target)) return;
-    if (this.showHelp() || this.confirmLeave() || this.showSettings()) return;
+    if (this.showHelp() || this.confirmLeave() || this.showSettings() || this.removal()) return;
     if (event.key.toLowerCase() === 'f') {
       void this.toggleFullscreen();
       return;
@@ -789,40 +848,38 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     if (this.startFullscreen() && !document.fullscreenElement) void this.toggleFullscreen();
     this.joined.set(true);
     const start = Date.now();
-    let recordStart = 0;
     this.clockTimer = setInterval(() => {
       this.seconds.set(Math.floor((Date.now() - start) / 1000));
-      if (this.recording()) {
-        recordStart ||= Date.now();
-        this.recordSeconds.set(Math.floor((Date.now() - recordStart) / 1000));
-      } else {
-        recordStart = 0;
-        this.recordSeconds.set(0);
-      }
+      this.recordSeconds.set(this.recording() ? Math.floor((Date.now() - this.recStartedAt) / 1000) : 0);
     }, 500);
   }
 
   async toggleCamera(): Promise<void> {
     const active = this.cameraStream();
     if (active) {
-      this.stopRecordingIfUsing(active);
       this.stopStream(active);
       this.cameraStream.set(null);
       return;
     }
-    const stream = await this.request('camera', () => navigator.mediaDevices.getUserMedia({ video: this.constraint(this.cameraId()) }));
-    if (stream) this.cameraStream.set(stream);
+    const stream = await this.request('camera', () => navigator.mediaDevices.getUserMedia({ video: this.videoConstraints() }));
+    if (!stream) return;
+    this.watchTrack(stream, () => {
+      if (this.cameraStream() === stream) this.cameraStream.set(null);
+    });
+    this.cameraStream.set(stream);
   }
 
   async toggleMic(): Promise<void> {
     const active = this.micStream();
     if (active) {
-      this.stopRecordingIfUsing(active);
       this.stopMic();
       return;
     }
     const stream = await this.request('mic', () => navigator.mediaDevices.getUserMedia({ audio: this.constraint(this.micId()) }));
     if (!stream) return;
+    this.watchTrack(stream, () => {
+      if (this.micStream() === stream) this.stopMic();
+    });
     this.micStream.set(stream);
     this.startMeter(stream);
   }
@@ -833,14 +890,18 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
       this.stopScreen();
       return;
     }
-    const stream = await this.request('screen', () => navigator.mediaDevices.getDisplayMedia({ video: true }));
+    const stream = await this.request('screen', () => navigator.mediaDevices.getDisplayMedia({ video: { width: { ideal: 2560 }, height: { ideal: 1440 }, frameRate: { ideal: 30 } } }));
     if (!stream) return;
-    stream.getVideoTracks()[0]?.addEventListener('ended', () => this.stopScreen());
+    const screenTrack = stream.getVideoTracks()[0];
+    // Privilégie la netteté du texte plutôt que la fluidité.
+    if (screenTrack && 'contentHint' in screenTrack) screenTrack.contentHint = 'detail';
+    screenTrack?.addEventListener('ended', () => this.stopScreen());
     this.screenStream.set(stream);
     this.whiteboardOpen.set(false);
   }
 
   toggleWhiteboard(): void {
+    if (!this.canModerate()) return;
     this.whiteboardOpen.update((open) => !open);
   }
 
@@ -860,24 +921,87 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     this.reactionTimer = setTimeout(() => this.reaction.set(''), 2400);
   }
 
-  toggleGuest(id: string, field: 'micOn' | 'cameraOn'): void {
-    this.guests.update((list) => list.map((g) => (g.id === id ? { ...g, [field]: !g[field] } : g)));
-  }
-
-  removeGuest(id: string): void {
-    this.guests.update((list) => list.filter((g) => g.id !== id));
-    if (this.pinnedId() === id) this.pinnedId.set(null);
-    this.notify('Participant retiré de la salle.');
+  /** Coupe le micro ou la caméra d’un participant. Aucune méthode ne permet de les réactiver. */
+  disableGuest(id: string, action: 'disable-mic' | 'disable-camera'): void {
+    if (!this.allowed(action, id)) return;
+    const field = action === 'disable-mic' ? 'micOn' : 'cameraOn';
+    this.updateGuests((g) => g.id === id, { [field]: false });
+    this.moderation.emit({ action, targetId: id });
   }
 
   muteAll(): void {
-    this.guests.update((list) => list.map((g) => ({ ...g, micOn: false })));
-    this.notify('Tous les micros des participants sont coupés.');
+    this.disableAll('disable-mic', 'Tous les micros des participants sont coupés.');
+  }
+
+  stopAllCameras(): void {
+    this.disableAll('disable-camera', 'Toutes les caméras des participants sont coupées.');
+  }
+
+  lowerHand(id: string): void {
+    if (!this.allowed('lower-hand', id)) return;
+    this.updateGuests((g) => g.id === id, { handUp: false });
+    this.moderation.emit({ action: 'lower-hand', targetId: id });
   }
 
   lowerHands(): void {
+    if (!this.canModerate()) return;
     this.handUp.set(false);
-    this.guests.update((list) => list.map((g) => ({ ...g, handUp: false })));
+    this.guests().filter((g) => g.handUp).forEach((g) => this.lowerHand(g.id));
+  }
+
+  askRemove(participant: Participant): void {
+    if (this.allowed('remove', participant.id)) this.removal.set(participant);
+  }
+
+  removeGuest(id: string): void {
+    this.removal.set(null);
+    if (!this.allowed('remove', id)) return;
+    this.guests.update((list) => list.filter((g) => g.id !== id));
+    if (this.pinnedId() === id) this.pinnedId.set(null);
+    this.moderation.emit({ action: 'remove', targetId: id });
+    this.notify('Participant retiré de la salle.');
+  }
+
+  /**
+   * À appeler quand le serveur transmet une commande visant l’utilisateur local.
+   * `sender` doit être renseigné par le serveur à partir de la session authentifiée.
+   */
+  receiveModeration(command: ModerationCommand, sender: { id: string; role: string }): void {
+    if (command.targetId !== 'local' || !canModerateTarget(sender.role, sender.id, command)) return;
+    switch (command.action) {
+      case 'disable-mic':
+        this.revoked.mic++;
+        if (this.micStream()) this.stopMic();
+        this.notify('Votre micro a été coupé par un modérateur. Vous seul pouvez le réactiver.');
+        break;
+      case 'disable-camera':
+        this.revoked.camera++;
+        this.stopStream(this.cameraStream());
+        this.cameraStream.set(null);
+        this.notify('Votre caméra a été coupée par un modérateur. Vous seul pouvez la réactiver.');
+        break;
+      case 'lower-hand':
+        this.handUp.set(false);
+        break;
+      case 'remove':
+        this.leave();
+        break;
+    }
+  }
+
+  private allowed(action: ModerationAction, targetId: string): boolean {
+    return canModerateTarget(this.role(), 'local', { action, targetId });
+  }
+
+  private disableAll(action: 'disable-mic' | 'disable-camera', message: string): void {
+    if (!this.canModerate()) return;
+    const field = action === 'disable-mic' ? 'micOn' : 'cameraOn';
+    this.guests().filter((g) => g[field]).forEach((g) => this.disableGuest(g.id, action));
+    this.notify(message);
+  }
+
+  private updateGuests(match: (g: Participant) => boolean, patch: Partial<Participant>): void {
+    this.guests.update((list) => list.map((g) => (match(g) ? { ...g, ...patch } : g)));
   }
 
   send(event: Event): void {
@@ -902,30 +1026,81 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  /**
+   * Enregistre la réunion dès le clic sur « Enregistrer », même sans micro, sans caméra et sans partage d’écran.
+   * - Vidéo : un canvas 1920×1080 qui reproduit la fenêtre des participants (galerie, mise en avant ou partage d’écran
+   *   + colonne de participants). Un participant sans caméra apparaît avec son avatar, son nom et l’état de son micro.
+   * - Audio : une piste de mixage toujours présente (silencieuse), à laquelle le micro se branche dès qu’il est activé.
+   * Activer ou couper le micro, la caméra ou le partage n’interrompt donc jamais l’enregistrement.
+   */
   toggleRecording(): void {
     if (this.recording()) {
       this.stopRecording();
       return;
     }
-    if (typeof MediaRecorder === 'undefined') {
+    if (!this.canModerate()) return;
+    const canvas = document.createElement('canvas');
+    if (typeof MediaRecorder === 'undefined' || typeof canvas.captureStream !== 'function') {
       this.notify('Enregistrement non pris en charge par ce navigateur.');
       return;
     }
-    const video = (this.screenStream() ?? this.cameraStream())?.getVideoTracks() ?? [];
-    const tracks = [...video, ...(this.micStream()?.getAudioTracks() ?? [])];
-    if (!tracks.length) {
-      this.notify('Activez le micro, la caméra ou le partage avant d’enregistrer.');
-      return;
-    }
     try {
+      canvas.width = 1920;
+      canvas.height = 1080;
+      const context = canvas.getContext('2d', { alpha: false });
+      if (!context) throw new Error('Canvas indisponible');
+      // La scène est dessinée en coordonnées 1280×720, rendue en 1920×1080.
+      context.scale(1.5, 1.5);
+      context.imageSmoothingEnabled = true;
+      context.imageSmoothingQuality = 'high';
+
+      const audioContext = new AudioContext();
+      void audioContext.resume();
+      this.recAudio = { context: audioContext, destination: audioContext.createMediaStreamDestination() };
+      // Source silencieuse permanente : la piste audio produit des données dès la première seconde,
+      // même sans micro, ce qui évite que le muxer attende l’audio avant d’écrire le début du fichier.
+      const silence = audioContext.createGain();
+      silence.gain.value = 0;
+      const tone = audioContext.createOscillator();
+      tone.connect(silence);
+      silence.connect(this.recAudio.destination);
+      tone.start();
+      this.syncRecordingMic(this.micStream());
+      this.recordSeconds.set(0);
+
+      // Vidéo : une image est poussée à CHAQUE tick (requestFrame), même si la scène n’a pas changé
+      // (personne sans caméra, pas de partage) ; sinon le navigateur n’émet presque aucune image au début.
+      const videoStream = canvas.captureStream(0);
+      const videoTrack = videoStream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack | undefined;
+      const canPush = !!videoTrack && typeof videoTrack.requestFrame === 'function';
+      const frameSource = canPush ? videoStream : canvas.captureStream(30);
+      const tick = () => {
+        this.drawRecordingFrame(context, 1280, 720);
+        if (canPush) videoTrack?.requestFrame();
+      };
+      this.recStartedAt = Date.now();
+      tick();
+
+      const stream = new MediaStream([
+        ...frameSource.getVideoTracks(),
+        ...this.recAudio.destination.stream.getAudioTracks(),
+      ]);
+      const mimeType = this.pickRecordingType();
       const chunks: Blob[] = [];
-      const recorder = new MediaRecorder(new MediaStream(tracks));
+      const recorder = new MediaRecorder(stream, {
+        ...(mimeType ? { mimeType } : {}),
+        videoBitsPerSecond: 12_000_000,
+        audioBitsPerSecond: 192_000,
+      });
       const fileBase = safeFileName(this.meeting.title) + '-enregistrement';
       recorder.ondataavailable = (e) => {
         if (e.data.size) chunks.push(e.data);
       };
       recorder.onstop = () => {
-        this.recording.set(false);
+        // Un nouvel enregistrement a pu démarrer entre-temps : on ne libère que les ressources de celui-ci.
+        if (!this.recorder) this.releaseRecordingResources();
+        else void audioContext.close().catch(() => undefined);
+        this.recording.set(!!this.recorder);
         if (!chunks.length) return;
         const type = recorder.mimeType || chunks[0].type;
         const url = URL.createObjectURL(new Blob(chunks, { type }));
@@ -935,15 +1110,271 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
       };
       recorder.start(1000);
       this.recorder = recorder;
+      this.startRecordingTicker(tick);
       this.recording.set(true);
+      if (!mimeType.startsWith('video/mp4')) {
+        this.deviceError.set('Ce navigateur ne peut pas enregistrer en MP4 : le fichier sera en WebM. Utilisez une version récente de Chrome, Edge ou Safari.');
+      }
+      this.notify(
+        this.micStream() || this.cameraStream() || this.screenStream()
+          ? 'Enregistrement démarré.'
+          : 'Enregistrement démarré (participants uniquement). Activez le micro pour enregistrer le son.',
+      );
     } catch {
+      this.releaseRecordingResources();
       this.notify('Impossible de démarrer l’enregistrement.');
     }
   }
 
+  private startRecordingTicker(tick: () => void): void {
+    this.stopRecordingTicker();
+    const interval = 1000 / 30;
+    const fallback = () => {
+      this.recWorker?.terminate();
+      this.recWorker = undefined;
+      if (!this.recDrawTimer) this.recDrawTimer = setInterval(tick, interval);
+    };
+    try {
+      const url = URL.createObjectURL(
+        new Blob(['let t;onmessage=(e)=>{clearInterval(t);if(e.data)t=setInterval(()=>postMessage(0),e.data);};'], { type: 'text/javascript' }),
+      );
+      const worker = new Worker(url);
+      URL.revokeObjectURL(url);
+      worker.onmessage = () => tick();
+      worker.onerror = fallback;
+      worker.postMessage(interval);
+      this.recWorker = worker;
+    } catch {
+      fallback();
+    }
+  }
+
+  private stopRecordingTicker(): void {
+    this.recWorker?.terminate();
+    this.recWorker = undefined;
+    clearInterval(this.recDrawTimer);
+    this.recDrawTimer = undefined;
+  }
+
+  /** MP4 (H.264 + AAC) en priorité. WebM seulement si le navigateur ne sait pas produire de MP4. */
+  private pickRecordingType(): string {
+    const candidates = [
+      'video/mp4;codecs=avc1.640028,mp4a.40.2', // H.264 High 4.0 (1080p)
+      'video/mp4;codecs=avc1.4D4028,mp4a.40.2', // H.264 Main 4.0
+      'video/mp4;codecs=avc1,mp4a.40.2',
+      'video/mp4',
+      'video/webm;codecs=vp9,opus',
+      'video/webm;codecs=vp8,opus',
+      'video/webm',
+    ];
+    return candidates.find((type) => MediaRecorder.isTypeSupported(type)) ?? '';
+  }
+
+  private syncRecordingMic(mic: MediaStream | null): void {
+    const rec = this.recAudio;
+    if (!rec) return;
+    rec.mic?.disconnect();
+    rec.mic = undefined;
+    if (mic && mic.getAudioTracks().length) {
+      rec.mic = rec.context.createMediaStreamSource(mic);
+      rec.mic.connect(rec.destination);
+    }
+  }
+
+  private recordingVideo(kind: 'screen' | 'camera', stream: MediaStream): HTMLVideoElement {
+    let video = this.recVideos.get(kind);
+    if (!video) {
+      video = document.createElement('video');
+      video.muted = true;
+      video.playsInline = true;
+      this.recVideos.set(kind, video);
+    }
+    if (video.srcObject !== stream) {
+      video.srcObject = stream;
+      void video.play().catch(() => undefined);
+    }
+    return video;
+  }
+
+  private drawRecordingFrame(ctx: CanvasRenderingContext2D, w: number, h: number): void {
+    ctx.fillStyle = '#0b1426';
+    ctx.fillRect(0, 0, w, h);
+
+    const people = this.participants();
+    const screen = this.screenStream();
+    const pinned = people.find((p) => p.id === this.pinnedId());
+    const gap = 8;
+    const side = 210;
+
+    if (screen) {
+      // Partage d’écran à gauche, participants en colonne à droite.
+      this.drawVideoFit(ctx, this.recordingVideo('screen', screen), gap, gap, w - side - gap * 3, h - gap * 2);
+      this.drawTileColumn(ctx, people, w - side - gap, gap, side, h - gap * 2, gap);
+    } else if (pinned && people.length > 1) {
+      // Participant mis en avant + les autres en colonne.
+      const mainW = Math.round(w * 0.74);
+      this.drawTile(ctx, pinned, gap, gap, mainW - gap * 1.5, h - gap * 2);
+      this.drawTileColumn(ctx, people.filter((p) => p !== pinned), mainW + gap / 2, gap, w - mainW - gap * 1.5, h - gap * 2, gap);
+    } else {
+      // Galerie : mêmes colonnes que l’écran de la réunion.
+      const cols = this.columns();
+      const rows = Math.ceil(people.length / cols);
+      const tw = (w - gap * (cols + 1)) / cols;
+      const th = (h - gap * (rows + 1)) / rows;
+      people.forEach((p, i) => {
+        this.drawTile(ctx, p, gap + (i % cols) * (tw + gap), gap + Math.floor(i / cols) * (th + gap), tw, th);
+      });
+    }
+
+    // Pastille REC + durée.
+    const elapsed = this.clock(Math.floor((Date.now() - this.recStartedAt) / 1000));
+    ctx.save();
+    ctx.fillStyle = 'rgb(11 20 38 / 70%)';
+    ctx.fillRect(20, 20, 150, 36);
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.arc(40, 38, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.font = '600 16px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('REC  ' + elapsed, 56, 38);
+    ctx.restore();
+  }
+
+  private drawTileColumn(ctx: CanvasRenderingContext2D, people: Participant[], x: number, y: number, w: number, h: number, gap: number): void {
+    if (!people.length) return;
+    const th = Math.min(Math.round((w * 9) / 16), (h - gap * (people.length - 1)) / people.length);
+    people.forEach((p, i) => this.drawTile(ctx, p, x, y + i * (th + gap), w, th));
+  }
+
+  /** Vidéo ajustée (sans rognage) dans un rectangle ; rien n’est dessiné tant que la vidéo n’est pas prête. */
+  private drawVideoFit(ctx: CanvasRenderingContext2D, video: HTMLVideoElement, x: number, y: number, w: number, h: number): void {
+    if (video.readyState < 2 || !video.videoWidth) return;
+    const scale = Math.min(w / video.videoWidth, h / video.videoHeight);
+    const dw = video.videoWidth * scale;
+    const dh = video.videoHeight * scale;
+    ctx.drawImage(video, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+  }
+
+  /** Une tuile de participant, identique à l’écran : caméra locale, sinon avatar + nom + état du micro. */
+  private drawTile(ctx: CanvasRenderingContext2D, p: Participant, x: number, y: number, w: number, h: number): void {
+    const camera = p.isLocal ? this.cameraStream() : null;
+    const speaking = p.isLocal && this.micLevel() > 12;
+    const small = h < 150;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 12);
+    ctx.fillStyle = p.cameraOn && !camera ? '#1b2e50' : '#13213b';
+    ctx.fill();
+    ctx.clip();
+
+    const video = camera ? this.recordingVideo('camera', camera) : null;
+    if (video && video.readyState >= 2 && video.videoWidth) {
+      // Remplit la tuile (rognage centré), sans effet miroir : c’est l’image que voient les autres.
+      const scale = Math.max(w / video.videoWidth, h / video.videoHeight);
+      const dw = video.videoWidth * scale;
+      const dh = video.videoHeight * scale;
+      ctx.drawImage(video, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+    } else {
+      const radius = Math.max(22, Math.min(64, Math.min(w, h) * 0.2));
+      const cx = x + w / 2;
+      const cy = y + h / 2 - (small ? 4 : 12);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = p.isLocal ? '#d6a100' : '#3b82f6';
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.font = `700 ${Math.round(radius * 0.6)}px system-ui, sans-serif`;
+      ctx.fillText(p.initials, cx, cy);
+      if (!small) {
+        ctx.fillStyle = 'rgb(255 255 255 / 55%)';
+        ctx.font = '500 13px system-ui, sans-serif';
+        ctx.fillText(p.isLocal || !p.cameraOn ? 'Caméra désactivée' : 'Vidéo simulée', cx, cy + radius + 22);
+      }
+    }
+
+    // Main levée / réaction.
+    if (p.handUp) {
+      ctx.fillStyle = 'rgb(214 161 0 / 92%)';
+      ctx.fillRect(x + 10, y + 10, 118, 24);
+      ctx.fillStyle = '#0b1426';
+      ctx.font = '700 12px system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('✋ Main levée', x + 18, y + 22);
+    }
+    if (p.isLocal && this.reaction()) {
+      ctx.font = '36px system-ui, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'top';
+      ctx.fillText(this.reaction(), x + w - 12, y + 10);
+    }
+
+    // Légende : état du micro + nom.
+    ctx.font = `600 ${small ? 12 : 14}px system-ui, sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    const label = this.fitText(ctx, p.name + (p.isLocal ? ' (vous)' : ''), Math.max(40, w - 64));
+    const barW = ctx.measureText(label).width + 40;
+    const barH = small ? 22 : 26;
+    const by = y + h - barH - 8;
+    ctx.fillStyle = 'rgb(11 20 38 / 72%)';
+    ctx.beginPath();
+    ctx.roundRect(x + 8, by, barW, barH, 6);
+    ctx.fill();
+    ctx.fillStyle = p.micOn ? '#22c55e' : '#ef4444';
+    ctx.beginPath();
+    ctx.arc(x + 20, by + barH / 2, 5, 0, Math.PI * 2);
+    ctx.fill();
+    if (!p.micOn) {
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(x + 17, by + barH / 2 + 3);
+      ctx.lineTo(x + 23, by + barH / 2 - 3);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#fff';
+    ctx.fillText(label, x + 32, by + barH / 2 + 1);
+    ctx.restore();
+
+    // Bordure : verte quand la personne parle, dorée pour la tuile mise en avant.
+    ctx.save();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = speaking ? '#22c55e' : this.pinnedId() === p.id ? '#d6a100' : 'rgb(255 255 255 / 8%)';
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 12);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  private fitText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
+    if (ctx.measureText(text).width <= maxWidth) return text;
+    let cut = text;
+    while (cut.length > 1 && ctx.measureText(cut + '…').width > maxWidth) cut = cut.slice(0, -1);
+    return cut + '…';
+  }
+
+  private releaseRecordingResources(): void {
+    this.stopRecordingTicker();
+    this.recAudio?.mic?.disconnect();
+    void this.recAudio?.context.close().catch(() => undefined);
+    this.recAudio = undefined;
+    this.recVideos.forEach((video) => {
+      video.pause();
+      video.srcObject = null;
+    });
+    this.recVideos.clear();
+  }
+
   async copyInvite(): Promise<void> {
     const m = this.meeting;
-    const text = [m.title, 'Identifiant : ' + (m.meetingId ?? '—'), m.password ? 'Mot de passe : ' + m.password : '']
+    const text = [m.title, 'Identifiant : ' + (m.meetingId ?? '—'), this.canModerate() && m.password ? 'Mot de passe : ' + m.password : '']
       .filter(Boolean)
       .join('\n');
     try {
@@ -974,6 +1405,7 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
   }
 
   endForAll(): void {
+    if (!this.canEnd()) return;
     this.exitFullscreen();
     this.ended.emit();
   }
@@ -986,10 +1418,11 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     if (this.pending.has(device)) return null;
     this.pending.add(device);
     this.deviceError.set('');
+    const revocation = this.revoked[device];
     try {
       const stream = await open();
       // L’utilisateur a pu quitter la salle pendant la demande d’autorisation.
-      if (this.destroyed) {
+      if (this.destroyed || revocation !== this.revoked[device]) {
         this.stopStream(stream);
         return null;
       }
@@ -1002,6 +1435,17 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     } finally {
       this.pending.delete(device);
     }
+  }
+
+  /** Demande du 1080p ; le navigateur retient la meilleure définition que la caméra sait fournir. */
+  private videoConstraints(): MediaTrackConstraints {
+    const id = this.cameraId();
+    return {
+      width: { ideal: 1920 },
+      height: { ideal: 1080 },
+      frameRate: { ideal: 30 },
+      ...(id ? { deviceId: { ideal: id } } : {}),
+    };
   }
 
   private constraint(id: string): MediaTrackConstraints | boolean {
@@ -1019,6 +1463,11 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     }
   }
 
+  /** Remet l’interface à jour si le périphérique est débranché ou l’autorisation retirée. */
+  private watchTrack(stream: MediaStream, onEnded: () => void): void {
+    stream.getTracks().forEach((track) => track.addEventListener('ended', onEnded));
+  }
+
   private stopStream(stream: MediaStream | null): void {
     stream?.getTracks().forEach((track) => track.stop());
   }
@@ -1026,7 +1475,6 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
   private stopScreen(): void {
     const stream = this.screenStream();
     if (!stream) return;
-    this.stopRecordingIfUsing(stream);
     this.stopStream(stream);
     this.screenStream.set(null);
   }
@@ -1057,15 +1505,13 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     }
   }
 
-  private stopRecordingIfUsing(stream: MediaStream): void {
-    const ids = new Set(stream.getTracks().map((track) => track.id));
-    if (this.recorder?.stream.getTracks().some((track) => ids.has(track.id))) this.stopRecording();
-  }
-
   private stopRecording(): void {
-    if (this.recorder && this.recorder.state !== 'inactive') this.recorder.stop();
+    const recorder = this.recorder;
     this.recorder = undefined;
     this.recording.set(false);
+    this.stopRecordingTicker();
+    if (recorder && recorder.state !== 'inactive') recorder.stop();
+    else this.releaseRecordingResources();
   }
 
   private notify(message: string): void {

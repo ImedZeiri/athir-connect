@@ -99,7 +99,7 @@ const HISTORY_LIMIT = 60;
           <button type="button" class="icon-btn" (click)="redo()" [disabled]="!future().length" title="Rétablir (Ctrl+Y)" aria-label="Rétablir">
             <app-meet-icon name="redo" />
           </button>
-          <button type="button" class="btn btn-danger-soft" (click)="clearPage()" [disabled]="!shapes().length">
+          <button type="button" class="btn btn-danger-soft" (click)="confirmClear()" [disabled]="!shapes().length">
             <app-meet-icon name="trash" /> Effacer la page
           </button>
           <button type="button" class="btn btn-primary" (click)="exportPng()">
@@ -210,6 +210,35 @@ const HISTORY_LIMIT = 60;
           <button type="button" class="page-btn" (click)="zoomBy(1.25)" aria-label="Zoom avant" title="Zoom avant">+</button>
         </div>
       </footer>
+
+    @if (showClearConfirm()) {
+      <div class="clear-backdrop" (click)="cancelClear()">
+        <section class="clear-dialog" role="dialog" aria-modal="true" aria-labelledby="clear-title" aria-describedby="clear-desc" (click)="$event.stopPropagation()">
+          <span class="clear-kicker">Tableau blanc</span>
+          <h3 id="clear-title">Effacer la page {{ pageIndex() + 1 }} ?</h3>
+          @if (clearPreview(); as preview) {
+            <img class="clear-preview" [src]="preview" alt="Aperçu de la page à effacer" />
+          }
+          <p id="clear-desc">
+            Voulez-vous enregistrer cette image dans les pièces jointes de la réunion avant de l’effacer ?
+            Vous pourrez aussi annuler l’effacement avec Ctrl+Z.
+          </p>
+          @if (clearError()) {
+            <p class="clear-error" role="alert">{{ clearError() }}</p>
+          }
+          <div class="clear-actions">
+            <button type="button" class="btn btn-outline" (click)="cancelClear()" [disabled]="clearSaving()">Annuler</button>
+            <button type="button" class="btn btn-danger-soft" (click)="clearPage()" [disabled]="clearSaving()">
+              <app-meet-icon name="trash" /> Effacer sans enregistrer
+            </button>
+            <button type="button" class="btn btn-primary" autofocus (click)="saveAndClear()" [disabled]="clearSaving()">
+              <app-meet-icon [name]="clearSaving() ? 'clock' : 'paperclip'" />
+              {{ clearSaving() ? 'Enregistrement…' : 'Joindre puis effacer' }}
+            </button>
+          </div>
+        </section>
+      </div>
+    }
     </div>
   `,
   styles: [
@@ -288,6 +317,15 @@ const HISTORY_LIMIT = 60;
         .header-actions { flex-wrap: nowrap; }
         .header-actions .btn { padding: 0 10px; font-size: .7rem; }
       }
+      .clear-backdrop { position: absolute; z-index: 50; inset: 0; display: grid; place-items: center; padding: 16px; background: rgb(11 20 38 / 52%); backdrop-filter: blur(3px); }
+      .clear-dialog { width: min(100%, 380px); padding: 20px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); box-shadow: 0 20px 56px rgb(11 20 38 / 26%); }
+      .clear-kicker { color: var(--accent); font-size: .6rem; font-weight: 750; letter-spacing: .09em; text-transform: uppercase; }
+      .clear-dialog h3 { margin: 4px 0 8px; color: var(--navy); font-size: .95rem; }
+      .clear-dialog p { margin: 0 0 16px; color: var(--muted); font-size: .72rem; line-height: 1.55; }
+      .clear-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 7px; }
+      .clear-preview { display: block; width: 100%; max-height: 140px; margin: 0 0 12px; object-fit: contain; border: 1px solid var(--border); border-radius: 10px; background: var(--canvas); }
+      .clear-error { margin: -6px 0 12px; padding: 7px 10px; border-radius: 8px; background: var(--danger-soft); color: var(--danger); font-weight: 600; }
+      .clear-dialog { animation: pop-in 200ms ease-out; }
     `,
   ],
 })
@@ -415,6 +453,10 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
 
   @HostListener('document:keydown', ['$event'])
   onKey(event: KeyboardEvent): void {
+    if (this.showClearConfirm()) {
+      if (event.key === 'Escape') this.cancelClear();
+      return;
+    }
     if (isTypingTarget(event.target)) return;
     // Espace maintenu = main temporaire (comme dans la plupart des outils de dessin).
     if (event.code === 'Space' && !(event.target instanceof HTMLButtonElement)) {
@@ -701,7 +743,64 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
     this.restore(next);
   }
 
+  readonly showClearConfirm = signal(false);
+  readonly clearSaving = signal(false);
+  readonly clearError = signal('');
+  readonly clearPreview = signal<string | null>(null);
+
+  confirmClear(): void {
+    this.commitText();
+    if (!this.shapes().length) return;
+    this.clearError.set('');
+    try {
+      this.clearPreview.set(this.snapshot(this.shapes(), 560));
+    } catch {
+      this.clearPreview.set(null);
+    }
+    this.showClearConfirm.set(true);
+  }
+
+  cancelClear(): void {
+    if (this.clearSaving()) return;
+    this.showClearConfirm.set(false);
+    this.clearPreview.set(null);
+    this.clearError.set('');
+  }
+
+  /**
+   * Joint une copie PNG de la page aux pièces jointes de la réunion, puis l’efface.
+   * L’image est capturée AVANT l’effacement et reçoit un identifiant unique (« wbs- »), distinct des
+   * pages synchronisées automatiquement (« wb- ») : la synchronisation qui suit l’effacement ne la supprime donc pas.
+   * En cas d’échec, la page n’est pas effacée.
+   */
+  async saveAndClear(): Promise<void> {
+    if (this.clearSaving()) return;
+    const page = this.pageIndex() + 1;
+    this.clearSaving.set(true);
+    this.clearError.set('');
+    try {
+      const png = dataUrlToBlob(this.snapshot(this.shapes(), 2400));
+      const stamp = new Date();
+      const time = String(stamp.getHours()).padStart(2, '0') + 'h' + String(stamp.getMinutes()).padStart(2, '0');
+      await this.attachments.add(this.meetingId, png, {
+        id: 'wbs-' + this.meetingId + '-' + Date.now().toString(36),
+        name: safeFileName(this.meetingTitle) + '-tableau-page-' + page + '-' + time + '.png',
+        kind: 'whiteboard',
+        author: this.auth.currentUser()?.name || 'Participant',
+      });
+      this.clearPage();
+      this.status.set('Image jointe à la réunion. Page effacée (Ctrl+Z pour la récupérer).');
+    } catch (error) {
+      this.clearError.set(error instanceof Error ? error.message : 'Impossible de joindre l’image. La page n’a pas été effacée.');
+    } finally {
+      this.clearSaving.set(false);
+    }
+  }
+
   clearPage(): void {
+    this.showClearConfirm.set(false);
+    this.clearPreview.set(null);
+    this.clearError.set('');
     this.textDraft.set(null);
     this.selectedId.set(null);
     this.change([]);
