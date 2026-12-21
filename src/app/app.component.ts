@@ -20,76 +20,78 @@ styles: [`
     min-height: 0;
   }
 
+  /* Le chat est flottant : il n'occupe plus de place dans le flux,
+     la page garde toute sa largeur, ouvert ou non. */
   .app-layout > main {
     flex: 1;
     min-width: 0;
   }
 
+  /* Voile flouté derrière le chat ouvert : un clic dessus replie la messagerie.
+     Sous l'aside (1100) mais au-dessus du header et du FAB. */
+  .chat-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 1090;
+    background: color-mix(in srgb, #0f172a 9%, transparent);
+    -webkit-backdrop-filter: blur(6px) saturate(1.1);
+    backdrop-filter: blur(6px) saturate(1.1);
+    animation: chat-scrim-in 300ms ease backwards;
+  }
+
+  @keyframes chat-scrim-in { from { opacity: 0; } }
+
   .chat-aside {
-    position: sticky;
-    top: 72px;
+    position: fixed;
+    top: 0px;
+    right: 0;
+    bottom: 0;
     /* Au-dessus du header et du FAB, pour que la modale d'image
        (fixed, à l'intérieur de l'aside) ne passe jamais dessous */
     z-index: 1100;
     display: flex;
-    flex: 0 0 380px;
     flex-direction: column;
-    width: 380px;
-    height: calc(100dvh - 72px);
-    overflow: hidden;
-    border-left: 1px solid #e2eae8;
-    background: #fff;
-    box-shadow: -8px 0 28px rgb(25 64 60 / 5%);
-    transition:
-      width 240ms cubic-bezier(.2,.8,.2,1),
-      flex-basis 240ms cubic-bezier(.2,.8,.2,1),
-      height 240ms cubic-bezier(.2,.8,.2,1);
+    /* 380 px de contenu + 2 × 8 px de marge interne du chat */
+    width: 396px;
+    max-width: 100vw;
+    overflow: visible;
+    background: transparent;
+    /* Zone transparente : seuls le panneau et le launcher captent les clics */
+    pointer-events: none;
+    transition: width 320ms cubic-bezier(.16, 1, .3, 1);
   }
 
   .chat-aside.is-wide {
-    flex-basis: min(720px, 58vw);
-    width: min(720px, 58vw);
+    width: min(736px, 58vw);
   }
 
   @media (max-width: 900px) {
     .chat-aside {
-      position: fixed;
       top: auto;
-      right: 14px;
-      bottom: 14px;
-      width: min(440px, calc(100vw - 28px));
-      height: min(760px, calc(100dvh - 28px));
-      border: 1px solid #dce8e5;
-      border-radius: 18px;
-      box-shadow: 0 18px 56px rgb(19 47 43 / 24%);
+      right: 6px;
+      bottom: 6px;
+      width: min(456px, calc(100vw - 12px));
+      height: min(776px, calc(100dvh - 12px));
     }
 
     .chat-aside.is-wide {
-      right: 12px;
-      bottom: 12px;
-      width: calc(100vw - 24px);
-      height: min(860px, calc(100dvh - 24px));
+      width: calc(100vw - 12px);
+      height: min(876px, calc(100dvh - 12px));
     }
   }
 
-  /* Replié : l'aside disparaît complètement (desktop et mobile).
-     Seul le launcher flottant du composant reste visible. */
+  /* Replié : plus aucune surface, seul le launcher flottant du composant reste. */
   .chat-aside.is-collapsed {
-    position: static;
-    z-index: auto;
-    flex: 0 0 0;
+    top: auto;
+    right: 0;
+    bottom: 0;
     width: 0;
     height: 0;
-    overflow: visible;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
-    pointer-events: none;
     transition: none;
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .chat-scrim { animation: none; }
     .chat-aside { transition: none; }
   }
 `]
@@ -101,6 +103,7 @@ export class AppComponent implements OnDestroy {
   chatWide = false;
   currentUrl = '/';
   readonly toggleChat = () => { this.chatExpanded = !this.chatExpanded; };
+  readonly closeChat = () => { this.chatExpanded = false; };
   readonly toggleChatWide = () => { this.chatWide = !this.chatWide; };
   private readonly sub: Subscription;
 

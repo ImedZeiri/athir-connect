@@ -1,48 +1,66 @@
-import { Injectable, signal, computed } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { tap } from 'rxjs';
 
-export type AccountRole = 'student' | 'teacher';
-export type AccountFilter = 'all' | AccountRole;
+export type AccountRole = 'student' | 'teacher' | 'manager';
+export type AccountFilter = 'all' | 'student' | 'teacher';
 
 export interface Account {
-  id: string;
+  id: number;
   name: string;
   avatar: string;
   email: string;
   role: AccountRole;
-  joinDate: string;
-  status: 'active' | 'inactive';
-  courses: number;
+  isActive: boolean;
+  createdAt: string;
 }
 
-const SEED: Account[] = [
-  { id: 'U1', name: 'Amira Bensalem',  avatar: 'AB', email: 'amira@athir.tn',   role: 'student', joinDate: '5 jan. 2025',  status: 'active',   courses: 3 },
-  { id: 'U2', name: 'Karim Trabelsi',  avatar: 'KT', email: 'karim@athir.tn',   role: 'student', joinDate: '6 jan. 2025',  status: 'active',   courses: 2 },
-  { id: 'U3', name: 'Lina Gharbi',     avatar: 'LG', email: 'lina@gmail.com',   role: 'student', joinDate: '7 jan. 2025',  status: 'active',   courses: 1 },
-  { id: 'U4', name: 'Omar Jebali',     avatar: 'OJ', email: 'omar@gmail.com',   role: 'student', joinDate: '8 jan. 2025',  status: 'inactive', courses: 1 },
-  { id: 'U5', name: 'Sara Bouaziz',    avatar: 'SB', email: 'sara@gmail.com',   role: 'student', joinDate: '9 jan. 2025',  status: 'active',   courses: 2 },
-  { id: 'U6', name: 'Mehdi Ferchichi', avatar: 'MF', email: 'mehdi@gmail.com',  role: 'student', joinDate: '10 jan. 2025', status: 'inactive', courses: 1 },
-  { id: 'U7', name: 'Sonia Mansouri',  avatar: 'SM', email: 'sonia@athir.tn',   role: 'teacher', joinDate: '1 jan. 2025',  status: 'active',   courses: 3 },
-  { id: 'U8', name: 'Yassine Hamdi',   avatar: 'YH', email: 'yassine@athir.tn', role: 'teacher', joinDate: '1 jan. 2025',  status: 'active',   courses: 2 },
-];
+const API = 'http://localhost:3000/api/users';
 
 @Injectable({ providedIn: 'root' })
 export class AccountsService {
-  private readonly _accounts = signal<Account[]>(SEED);
+  private readonly http = inject(HttpClient);
+  private readonly _accounts = signal<Account[]>([]);
   readonly accounts = this._accounts.asReadonly();
+  readonly loading = signal(false);
+  readonly error = signal<string | null>(null);
 
-  countRole(role: AccountFilter): number {
-    const list = this._accounts();
-    return role === 'all' ? list.length : list.filter(a => a.role === role).length;
-  }
-
-  toggleStatus(id: string): void {
-    this._accounts.update(list =>
-      list.map(a => a.id === id ? { ...a, status: a.status === 'active' ? 'inactive' as const : 'active' as const } : a)
+  load() {
+    this.loading.set(true);
+    this.error.set(null);
+    return this.http.get<Account[]>(API).pipe(
+      tap({
+        next: (list) => { this._accounts.set(list); this.loading.set(false); },
+        error: (e) => { this.error.set(e.error?.message ?? 'Erreur de chargement'); this.loading.set(false); },
+      }),
     );
   }
 
-  add(account: Omit<Account, 'id'>): void {
-    const id = 'U' + Date.now();
-    this._accounts.update(list => [{ id, ...account }, ...list]);
+  create(dto: { name: string; email: string; password: string; role: string }) {
+    return this.http.post<Account>(API, dto).pipe(
+      tap((u) => this._accounts.update((list) => [u, ...list])),
+    );
+  }
+
+  update(id: number, dto: { name?: string; email?: string; role?: string }) {
+    return this.http.patch<Account>(`${API}/${id}`, dto).pipe(
+      tap((u) => this._accounts.update((list) => list.map((a) => (a.id === u.id ? u : a)))),
+    );
+  }
+
+  updatePassword(id: number, password: string) {
+    return this.http.patch<{ message: string }>(`${API}/${id}/password`, { password });
+  }
+
+  toggleActive(id: number) {
+    return this.http.patch<Account>(`${API}/${id}/toggle`, {}).pipe(
+      tap((u) => this._accounts.update((list) => list.map((a) => (a.id === u.id ? u : a)))),
+    );
+  }
+
+  remove(id: number) {
+    return this.http.delete<{ message: string }>(`${API}/${id}`).pipe(
+      tap(() => this._accounts.update((list) => list.filter((a) => a.id !== id))),
+    );
   }
 }

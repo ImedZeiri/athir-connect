@@ -82,7 +82,8 @@ const ICONS = {
   chat: 'M4 4.5h12a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H9l-3.5 3v-3H4a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1Z',
   payments: 'M3 6a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6ZM3 8.5h14M6 12.5h2.5',
   registrations: 'M6 3.5h8a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-12a1 1 0 0 1 1-1ZM8 3v2h4V3M7.5 9h5M7.5 12h5',
-  accounts: 'M7.5 9a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM2.5 16c0-2.5 2.2-4.2 5-4.2s5 1.7 5 4.2M14 8.5a2 2 0 1 0 0-4M14.5 11.8c1.7.3 3 1.6 3 4'
+  accounts: 'M7.5 9a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM2.5 16c0-2.5 2.2-4.2 5-4.2s5 1.7 5 4.2M14 8.5a2 2 0 1 0 0-4M14.5 11.8c1.7.3 3 1.6 3 4',
+  archive: 'M2 5.5A1.5 1.5 0 0 1 3.5 4h4l2 2h6A1.5 1.5 0 0 1 17 7.5v7a1.5 1.5 0 0 1-1.5 1.5h-12A1.5 1.5 0 0 1 2 13V5.5Z'
 } as const;
 
 interface LanguageOption {
@@ -107,6 +108,7 @@ const FALLBACK_LABELS: Record<string, Dict> = {
     'app.payments': 'Paiements',
     'app.registrations': 'Inscriptions',
     'app.accounts': 'Comptes',
+    'app.archive': 'Archive',
     'app.cta.join': 'Rejoindre',
     'app.cta.create': 'Créer',
     'app.login': 'Se connecter',
@@ -213,6 +215,7 @@ const FALLBACK_LABELS: Record<string, Dict> = {
     'app.payments': 'Payments',
     'app.registrations': 'Registrations',
     'app.accounts': 'Accounts',
+    'app.archive': 'Archive',
     'app.cta.join': 'Join',
     'app.cta.create': 'Create',
     'app.login': 'Log in',
@@ -319,6 +322,7 @@ const FALLBACK_LABELS: Record<string, Dict> = {
     'app.payments': 'Zahlungen',
     'app.registrations': 'Anmeldungen',
     'app.accounts': 'Konten',
+    'app.archive': 'Archiv',
     'app.cta.join': 'Beitreten',
     'app.cta.create': 'Erstellen',
     'app.login': 'Anmelden',
@@ -425,6 +429,7 @@ const FALLBACK_LABELS: Record<string, Dict> = {
     'app.payments': 'المدفوعات',
     'app.registrations': 'التسجيلات',
     'app.accounts': 'الحسابات',
+    'app.archive': 'الأرشيف',
     'app.cta.join': 'انضم',
     'app.cta.create': 'إنشاء',
     'app.login': 'تسجيل الدخول',
@@ -540,7 +545,8 @@ const ROLE_LINKS: Record<UserRole, HeaderLink[]> = {
     { key: 'app.meetings', path: '/meetings', icon: ICONS.meetings },
     { key: 'app.payments', path: '/payments', icon: ICONS.payments },
     { key: 'app.registrations', path: '/registrations', icon: ICONS.registrations },
-    { key: 'app.accounts', path: '/accounts', icon: ICONS.accounts }
+    { key: 'app.accounts', path: '/accounts', icon: ICONS.accounts },
+    { key: 'app.archive', path: '/archive', icon: ICONS.archive }
   ]
 };
 
@@ -1221,7 +1227,7 @@ export class SiteHeaderComponent implements OnDestroy {
   startCreatedMeeting(): void {
     const meeting = this.createdMeeting;
     if (!meeting) return;
-    if (!meeting.startNow) this.meetings.start(meeting.internalId);
+    if (!meeting.startNow) this.meetings.start(meeting.internalId).catch(() => {});
     this.viewCreatedMeeting();
   }
 

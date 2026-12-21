@@ -5,6 +5,7 @@ import {
   HostListener,
   inject,
   OnDestroy,
+  OnInit,
   signal,
   ViewChild,
 } from '@angular/core';
@@ -434,7 +435,7 @@ function loadFavorites(): string[] {
     `,
   ],
 })
-export class MeetingsComponent implements OnDestroy {
+export class MeetingsComponent implements OnInit, OnDestroy {
   private readonly meetingModal = inject(MeetingModalService);
   private readonly service = inject(MeetingsService);
   private readonly auth = inject(AuthService);
@@ -559,6 +560,10 @@ export class MeetingsComponent implements OnDestroy {
     }
   }
 
+  ngOnInit(): void {
+    this.service.loadAll().catch(() => {});
+  }
+
   ngOnDestroy(): void {
     clearTimeout(this.toastTimer);
     clearTimeout(this.copyTimer);
@@ -640,7 +645,7 @@ export class MeetingsComponent implements OnDestroy {
   }
 
   end(m: Meeting): void {
-    this.service.end(m.id);
+    this.service.end(m.id).catch(() => {});
     this.pendingEnd.set(null);
     this.notify('Réunion terminée.');
   }

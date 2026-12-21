@@ -5,6 +5,7 @@ import {
   HostListener,
   inject,
   OnDestroy,
+  OnInit,
   signal,
   ViewChild,
 } from '@angular/core';
@@ -322,7 +323,7 @@ function loadFavorites(): string[] {
     `,
   ],
 })
-export class RecordingsComponent implements OnDestroy {
+export class RecordingsComponent implements OnInit, OnDestroy {
   private readonly auth = inject(AuthService);
   readonly role = this.auth.role;
 
@@ -384,8 +385,14 @@ export class RecordingsComponent implements OnDestroy {
   readonly totalSize = computed(() => this.size(this.recordings().reduce((sum, r) => sum + r.sizeMb, 0)));
 
   private toastTimer?: ReturnType<typeof setTimeout>;
+  readonly loading = signal(false);
 
   @ViewChild('search') private searchInput?: ElementRef<HTMLInputElement>;
+
+  ngOnInit(): void {
+    this.loading.set(true);
+    void this.service.loadAll().finally(() => this.loading.set(false));
+  }
 
   @HostListener('document:keydown', ['$event'])
   onKey(event: KeyboardEvent): void {
@@ -460,15 +467,13 @@ export class RecordingsComponent implements OnDestroy {
   }
 
   download(recording: Recording): void {
-    if (!recording.url) {
-      this.notify('Téléchargement disponible lorsque les enregistrements seront reliés à l’application.');
-      return;
-    }
-    downloadFile(recording.url, recording.title + '.mp4');
+    this.service.getUrl(recording.id)
+      .then(url => downloadFile(url, recording.title + '.mp4'))
+      .catch(() => this.notify('Téléchargement indisponible.'));
   }
 
   remove(recording: Recording): void {
-    this.service.remove(recording.id);
+    this.service.remove(recording.id).catch(() => {});
     this.favorites.update((list) => list.filter((id) => id !== recording.id));
     writeStorage(FAVORITES_KEY, JSON.stringify(this.favorites()));
     this.pendingDelete.set(null);

@@ -1,47 +1,29 @@
 import {
-  Component,
-  computed,
-  ElementRef,
-  HostListener,
-  inject,
-  OnDestroy,
-  signal,
-  ViewChild,
+  Component, computed, ElementRef, HostListener,
+  inject, OnDestroy, OnInit, signal, ViewChild,
 } from '@angular/core';
-import { AccountsService, AccountFilter, Account } from '../../../core/services/accounts.service';
+import { FormsModule } from '@angular/forms';
+import { DatePipe } from '@angular/common';
+import { AccountsService, AccountFilter, Account, AccountRole } from '../../../core/services/accounts.service';
 import { AuthService } from '../../../core/services/auth.service';
-import {
-  isTypingTarget,
-  MEETING_THEME,
-  MeetIconComponent,
-  readStorage,
-  writeStorage,
-} from '../shared/meetings-shared';
+import { isTypingTarget, MEETING_THEME, MeetIconComponent, readStorage, writeStorage } from '../shared/meetings-shared';
 
 type ViewMode = 'grid' | 'list';
-type SortMode = 'name' | 'courses' | 'role';
-
+type SortMode = 'name' | 'role';
 const VIEW_KEY = 'athir.accounts.view';
 
-/** Télécharge un CSV (BOM UTF-8 pour Excel) en neutralisant les formules. */
 function downloadCsv(filename: string, rows: string[][]): void {
-  const cell = (value: string) => {
-    const safe = /^[=+\-@]/.test(value) ? `'${value}` : value;
-    return `"${safe.replace(/"/g, '""')}"`;
-  };
-  const csv = '\ufeff' + rows.map((row) => row.map(cell).join(';')).join('\r\n');
+  const cell = (v: string) => `"${(/^[=+\-@]/.test(v) ? `'${v}` : v).replace(/"/g, '""')}"`;
+  const csv = '\ufeff' + rows.map(r => r.map(cell).join(';')).join('\r\n');
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  link.click();
+  const a = document.createElement('a'); a.href = url; a.download = filename; a.click();
   URL.revokeObjectURL(url);
 }
 
 @Component({
   selector: 'app-accounts',
   standalone: true,
-  imports: [MeetIconComponent],
+  imports: [MeetIconComponent, FormsModule, DatePipe],
   template: `
     <main class="page-wrap">
       <header class="page-header">
@@ -55,47 +37,45 @@ function downloadCsv(filename: string, rows: string[][]): void {
             <input #search type="search" [value]="query()" (input)="setQuery($event)"
               placeholder="Rechercher par nom ou email" aria-label="Rechercher un compte" />
             @if (query()) {
-              <button type="button" (click)="query.set('')" aria-label="Effacer la recherche"><app-meet-icon name="close" /></button>
-            } @else {
-              <kbd>/</kbd>
-            }
+              <button type="button" (click)="query.set('')" aria-label="Effacer"><app-meet-icon name="close" /></button>
+            } @else { <kbd>/</kbd> }
           </label>
           @if (isManager()) {
-            <button type="button" class="btn btn-primary" (click)="openAddForm()">
-              <app-meet-icon name="plus" /> Ajouter un compte
+            <button type="button" class="btn btn-primary" (click)="openCreate()">
+              <app-meet-icon name="plus" /> Ajouter
             </button>
           }
         </div>
       </header>
 
       <div class="tools-row">
-        <div class="tabs" role="group" aria-label="Filtrer par rôle">
+        <div class="tabs" role="group">
           @for (f of filters; track f.id) {
-            <button type="button" [class.active]="roleFilter() === f.id" [attr.aria-pressed]="roleFilter() === f.id" (click)="roleFilter.set(f.id)">
+            <button type="button" [class.active]="roleFilter() === f.id" (click)="roleFilter.set(f.id)">
               {{ f.label }} <span>{{ roleCounts()[f.id] }}</span>
             </button>
           }
         </div>
         <div class="view-tools">
-          <button type="button" class="chip" [class.active]="inactiveOnly()" [attr.aria-pressed]="inactiveOnly()" (click)="inactiveOnly.set(!inactiveOnly())">
+          <button type="button" class="chip" [class.active]="inactiveOnly()" (click)="inactiveOnly.set(!inactiveOnly())">
             Inactifs ({{ inactiveCount() }})
           </button>
-          <select (change)="setSort($event)" aria-label="Trier les comptes">
+          <select (change)="setSort($event)" aria-label="Trier">
             <option value="name" [selected]="sort() === 'name'">Trier : nom</option>
-            <option value="courses" [selected]="sort() === 'courses'">Trier : nombre de cours</option>
             <option value="role" [selected]="sort() === 'role'">Trier : rôle</option>
           </select>
           @if (isManager()) {
-            <button type="button" class="chip" (click)="exportCsv()" [disabled]="!filtered().length" title="Exporter la liste affichée">
-              Exporter CSV
-            </button>
+            <button type="button" class="chip" (click)="exportCsv()" [disabled]="!filtered().length">Exporter CSV</button>
           }
-          <div class="view-switch" role="group" aria-label="Affichage">
-            <button type="button" [class.active]="view() === 'list'" [attr.aria-pressed]="view() === 'list'" (click)="setView('list')" aria-label="Affichage en liste"><app-meet-icon name="list" /></button>
-            <button type="button" [class.active]="view() === 'grid'" [attr.aria-pressed]="view() === 'grid'" (click)="setView('grid')" aria-label="Affichage en grille"><app-meet-icon name="grid" /></button>
+          <div class="view-switch" role="group">
+            <button type="button" [class.active]="view() === 'list'" (click)="setView('list')" aria-label="Liste"><app-meet-icon name="list" /></button>
+            <button type="button" [class.active]="view() === 'grid'" (click)="setView('grid')" aria-label="Grille"><app-meet-icon name="grid" /></button>
           </div>
         </div>
       </div>
+
+      @if (svc.loading()) { <p class="results" role="status">Chargement…</p> }
+      @if (svc.error()) { <p class="error-banner" role="alert">{{ svc.error() }}</p> }
 
       <div class="content">
         <section class="list-section" aria-label="Liste des comptes">
@@ -105,39 +85,32 @@ function downloadCsv(filename: string, rows: string[][]): void {
               <button type="button" (click)="resetFilters()">Tout afficher</button>
             </p>
           }
-
           <div class="accounts-list" [class.grid]="view() === 'grid'">
             @for (a of filtered(); track a.id) {
-              <article [class]="'account-card ' + a.status" [class.is-open]="profileId() === a.id">
+              <article [class]="'account-card ' + (a.isActive ? 'active' : 'inactive')" [class.is-open]="profileId() === a.id">
                 <div class="lead">
                   <span class="avatar" aria-hidden="true">{{ a.avatar }}</span>
-                  <span class="status-dot" [class.active]="a.status === 'active'" [title]="a.status === 'active' ? 'Actif' : 'Inactif'"></span>
+                  <span class="status-dot" [class.active]="a.isActive"></span>
                 </div>
-
                 <div class="info">
                   <div class="title-line">
                     <h3 [title]="a.name">{{ a.name }}</h3>
                     <span [class]="'badge ' + a.role">{{ roleLabel(a.role) }}</span>
-                    @if (a.status === 'inactive') {
-                      <span class="badge inactive"><i></i>Inactif</span>
-                    }
+                    @if (!a.isActive) { <span class="badge inactive"><i></i>Inactif</span> }
                   </div>
                   <div class="meta">
-                    <button type="button" class="mail" (click)="copyEmail(a.email)" title="Copier l’email">
+                    <button type="button" class="mail" (click)="copyEmail(a.email)">
                       {{ a.email }} <app-meet-icon name="copy" />
                     </button>
-                    <span><app-meet-icon name="calendar" />Inscrit le {{ a.joinDate }}</span>
-                    <span>{{ a.courses }} cours</span>
+                    <span><app-meet-icon name="calendar" />{{ a.createdAt | date:'d MMM yyyy' }}</span>
                   </div>
                 </div>
-
                 <div class="actions">
-                  <button type="button" class="btn btn-outline" [attr.aria-expanded]="profileId() === a.id" (click)="toggleProfile(a.id)">
-                    Voir profil
-                  </button>
+                  <button type="button" class="btn btn-outline" (click)="toggleProfile(a.id)">Voir profil</button>
                   @if (isManager()) {
-                    <button type="button" class="btn" [class.btn-danger-soft]="a.status === 'active'" [class.btn-soft]="a.status !== 'active'" (click)="pendingToggle.set(a)">
-                      {{ a.status === 'active' ? 'Désactiver' : 'Réactiver' }}
+                    <button type="button" class="btn btn-soft" (click)="openEdit(a)" title="Modifier"><app-meet-icon name="pen" /></button>
+                    <button type="button" class="btn" [class.btn-danger-soft]="a.isActive" [class.btn-soft]="!a.isActive" (click)="pendingToggle.set(a)">
+                      {{ a.isActive ? 'Désactiver' : 'Réactiver' }}
                     </button>
                   }
                 </div>
@@ -147,7 +120,7 @@ function downloadCsv(filename: string, rows: string[][]): void {
                 <span class="empty-icon"><app-meet-icon name="search" /></span>
                 <h3>Aucun compte trouvé</h3>
                 <p>Essayez un autre mot-clé ou réinitialisez les filtres.</p>
-                <button type="button" class="btn btn-soft" (click)="resetFilters()">Réinitialiser les filtres</button>
+                <button type="button" class="btn btn-soft" (click)="resetFilters()">Réinitialiser</button>
               </div>
             }
           </div>
@@ -159,27 +132,20 @@ function downloadCsv(filename: string, rows: string[][]): void {
             <h2>{{ activeCount() }} sur {{ roleCounts().all }}</h2>
             <p>{{ roleCounts().student }} étudiant(s) · {{ roleCounts().teacher }} enseignant(s)</p>
             <span class="meter"><i [style.width.%]="activePct()"></i></span>
-            <button type="button" class="btn" (click)="resetFilters()">Voir tous les comptes</button>
+            <button type="button" class="btn" (click)="resetFilters()">Voir tous</button>
           </section>
-
           <section class="panel">
             <h2>Comptes inactifs</h2>
             @for (a of inactiveAccounts(); track a.id) {
               <button type="button" class="mini-link" (click)="toggleProfile(a.id)">
-                <i></i>
-                <span><strong>{{ a.name }}</strong><small>{{ roleLabel(a.role) }}</small></span>
+                <i></i><span><strong>{{ a.name }}</strong><small>{{ roleLabel(a.role) }}</small></span>
               </button>
-            } @empty {
-              <p>Tous les comptes sont actifs.</p>
-            }
+            } @empty { <p>Tous les comptes sont actifs.</p> }
           </section>
-
           <section class="panel shortcuts">
             <h2>Raccourcis</h2>
             <div><span>Rechercher</span><kbd>/</kbd></div>
-            @if (isManager()) {
-              <div><span>Ajouter un compte</span><kbd>N</kbd></div>
-            }
+            @if (isManager()) { <div><span>Ajouter</span><kbd>N</kbd></div> }
             <div><span>Fermer</span><kbd>Échap</kbd></div>
           </section>
         </aside>
@@ -188,33 +154,33 @@ function downloadCsv(filename: string, rows: string[][]): void {
 
     @if (profile(); as p) {
       <div class="drawer-backdrop" (click)="profileId.set(null)"></div>
-      <aside class="drawer" role="complementary" [attr.aria-label]="'Profil : ' + p.name">
+      <aside class="drawer" role="complementary">
         <header class="drawer-head">
           <div class="drawer-who">
-            <span class="avatar big" aria-hidden="true">{{ p.avatar }}</span>
+            <span class="avatar big">{{ p.avatar }}</span>
             <div>
               <h2>{{ p.name }}</h2>
               <div class="drawer-badges">
                 <span [class]="'badge ' + p.role">{{ roleLabel(p.role) }}</span>
-                <span [class]="'badge ' + (p.status === 'active' ? 'live' : 'inactive')"><i></i>{{ p.status === 'active' ? 'Actif' : 'Inactif' }}</span>
+                <span [class]="'badge ' + (p.isActive ? 'live' : 'inactive')"><i></i>{{ p.isActive ? 'Actif' : 'Inactif' }}</span>
               </div>
             </div>
           </div>
-          <button type="button" class="icon" (click)="profileId.set(null)" aria-label="Fermer le profil" title="Fermer (Échap)"><app-meet-icon name="close" /></button>
+          <button type="button" class="icon" (click)="profileId.set(null)" aria-label="Fermer"><app-meet-icon name="close" /></button>
         </header>
         <div class="drawer-body">
           <dl>
             <div><dt>Email</dt><dd>{{ p.email }}</dd></div>
             <div><dt>Rôle</dt><dd>{{ roleLabel(p.role) }}</dd></div>
-            <div><dt>Cours</dt><dd>{{ p.courses }}</dd></div>
-            <div><dt>Inscrit le</dt><dd>{{ p.joinDate }}</dd></div>
+            <div><dt>Inscrit le</dt><dd>{{ p.createdAt | date:'d MMM yyyy' }}</dd></div>
           </dl>
           <div class="drawer-actions">
             <a class="btn btn-primary" [href]="'mailto:' + p.email">Envoyer un email</a>
-            <button type="button" class="btn btn-outline" (click)="copyEmail(p.email)"><app-meet-icon name="copy" /> Copier l’email</button>
+            <button type="button" class="btn btn-outline" (click)="copyEmail(p.email)"><app-meet-icon name="copy" /> Copier l'email</button>
             @if (isManager()) {
-              <button type="button" class="btn" [class.btn-danger-soft]="p.status === 'active'" [class.btn-soft]="p.status !== 'active'" (click)="pendingToggle.set(p)">
-                {{ p.status === 'active' ? 'Désactiver' : 'Réactiver' }}
+              <button type="button" class="btn btn-soft" (click)="openEdit(p); profileId.set(null)"><app-meet-icon name="pen" /> Modifier</button>
+              <button type="button" class="btn" [class.btn-danger-soft]="p.isActive" [class.btn-soft]="!p.isActive" (click)="pendingToggle.set(p)">
+                {{ p.isActive ? 'Désactiver' : 'Réactiver' }}
               </button>
             }
           </div>
@@ -224,14 +190,60 @@ function downloadCsv(filename: string, rows: string[][]): void {
 
     @if (pendingToggle(); as target) {
       <div class="backdrop" (click)="pendingToggle.set(null)">
-        <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="toggle-title" (click)="$event.stopPropagation()">
+        <section class="dialog" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
           <span class="kicker">Confirmation</span>
-          <h2 id="toggle-title">{{ target.status === 'active' ? 'Désactiver' : 'Réactiver' }} ce compte ?</h2>
+          <h2>{{ target.isActive ? 'Désactiver' : 'Réactiver' }} ce compte ?</h2>
           <p>{{ target.name }} — {{ target.email }}</p>
           <div class="dialog-actions">
             <button type="button" class="btn btn-outline" (click)="pendingToggle.set(null)">Annuler</button>
-            <button type="button" class="btn" [class.btn-danger]="target.status === 'active'" [class.btn-primary]="target.status !== 'active'" (click)="toggleConfirmed()">Confirmer</button>
+            <button type="button" class="btn" [class.btn-danger]="target.isActive" [class.btn-primary]="!target.isActive" (click)="toggleConfirmed()">Confirmer</button>
           </div>
+        </section>
+      </div>
+    }
+
+    @if (formOpen()) {
+      <div class="backdrop" (click)="closeForm()">
+        <section class="dialog form-dialog" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+          <span class="kicker">{{ editTarget() ? 'Modifier le compte' : 'Nouveau compte' }}</span>
+          <h2>{{ editTarget() ? editTarget()!.name : 'Créer un compte' }}</h2>
+          <form (ngSubmit)="submitForm()">
+            <div class="field">
+              <label>Nom complet</label>
+              <input type="text" [(ngModel)]="form.name" name="name" required placeholder="Prénom Nom" />
+            </div>
+            <div class="field">
+              <label>Email</label>
+              <input type="email" [(ngModel)]="form.email" name="email" required placeholder="email@exemple.com" />
+            </div>
+            @if (!editTarget()) {
+              <div class="field">
+                <label>Mot de passe</label>
+                <input type="password" [(ngModel)]="form.password" name="password" required minlength="6" placeholder="Min. 6 caractères" />
+              </div>
+            }
+            <div class="field">
+              <label>Rôle</label>
+              <select [(ngModel)]="form.role" name="role">
+                <option value="student">Étudiant</option>
+                <option value="teacher">Enseignant</option>
+                <option value="manager">Manager</option>
+              </select>
+            </div>
+            @if (editTarget()) {
+              <div class="field">
+                <label>Nouveau mot de passe <small>(laisser vide pour ne pas changer)</small></label>
+                <input type="password" [(ngModel)]="form.newPassword" name="newPassword" minlength="6" placeholder="Nouveau mot de passe" />
+              </div>
+            }
+            @if (formError()) { <p class="field-error">{{ formError() }}</p> }
+            <div class="dialog-actions">
+              <button type="button" class="btn btn-outline" (click)="closeForm()">Annuler</button>
+              <button type="submit" class="btn btn-primary" [disabled]="formBusy()">
+                {{ formBusy() ? 'Enregistrement…' : (editTarget() ? 'Enregistrer' : 'Créer') }}
+              </button>
+            </div>
+          </form>
         </section>
       </div>
     }
@@ -270,6 +282,7 @@ function downloadCsv(filename: string, rows: string[][]): void {
       .view-switch button { display: grid; width: 28px; height: 24px; place-items: center; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
       .view-switch button.active { background: var(--surface); color: var(--navy); box-shadow: 0 1px 4px rgb(17 30 54 / 14%); }
       .view-switch app-meet-icon { width: 14px; height: 14px; }
+      .error-banner { padding: 8px 12px; border-radius: 8px; background: #fee2e2; color: #b91c1c; font-size: .72rem; }
       .content { display: grid; grid-template-columns: minmax(0, 1fr) 250px; align-items: start; gap: 14px; }
       .list-section { display: flex; min-width: 0; flex-direction: column; gap: 10px; }
       .results { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--muted); font-size: .7rem; }
@@ -291,6 +304,7 @@ function downloadCsv(filename: string, rows: string[][]): void {
       .badge i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
       .badge.student { background: #dbeafe; color: #1d4ed8; }
       .badge.teacher { background: #dcfce7; color: #15803d; }
+      .badge.manager { background: #fef3c7; color: #92400e; }
       .badge.live { background: #dcfce7; color: #15803d; }
       .badge.inactive { background: #fee2e2; color: #b91c1c; }
       .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; color: var(--muted); font-size: .66rem; }
@@ -303,7 +317,6 @@ function downloadCsv(filename: string, rows: string[][]): void {
       .accounts-list.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); }
       .grid .account-card { display: flex; flex-direction: column; align-items: flex-start; gap: 9px; padding: 14px; }
       .grid .info { width: 100%; }
-      .grid .meta { flex-direction: column; align-items: flex-start; }
       .grid .actions { width: 100%; margin-top: auto; padding-top: 9px; border-top: 1px solid var(--border-subtle); justify-content: stretch; }
       .grid .actions .btn { flex: 1; }
       .grid h3 { white-space: normal; }
@@ -346,32 +359,22 @@ function downloadCsv(filename: string, rows: string[][]): void {
       .drawer dd { margin: 0; font-weight: 650; text-align: right; overflow-wrap: anywhere; }
       .drawer-actions { display: flex; flex-wrap: wrap; gap: 6px; }
       .drawer-actions a.btn { text-decoration: none; }
+      .form-dialog { width: min(100%, 420px); }
+      .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+      .field label { font-size: .7rem; font-weight: 650; color: var(--ink-secondary); }
+      .field label small { font-weight: 400; color: var(--muted); }
+      .field input, .field select { width: 100%; height: 34px; padding: 0 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--canvas); color: var(--ink); font: inherit; font-size: .74rem; }
+      .field input:focus, .field select:focus { border-color: var(--navy); outline: none; box-shadow: 0 0 0 3px rgb(17 30 54 / 10%); }
+      .field-error { margin: 0 0 8px; color: var(--danger); font-size: .7rem; }
       @keyframes drawer-in { from { transform: translateX(24px); opacity: 0; } }
       @keyframes card-in { from { opacity: 0; transform: translateY(6px); } }
-      @media (max-width: 960px) {
-        .content { grid-template-columns: minmax(0, 1fr); }
-        .rail { position: static; order: -1; }
-        .rail .panel { display: none; }
-      }
-      @media (max-width: 640px) {
-        .header-tools { width: 100%; flex-wrap: wrap; }
-        .search-box { width: auto; flex: 1 1 100%; }
-        .search-box kbd { display: none; }
-        .header-tools .btn { flex: 1; }
-        .view-tools { width: 100%; }
-        .view-switch { margin-left: auto; }
-        .account-card { grid-template-columns: auto minmax(0, 1fr); row-gap: 8px; }
-        .actions { grid-column: 1 / -1; justify-content: flex-start; padding-top: 7px; border-top: 1px solid var(--border-subtle); }
-        h3 { white-space: normal; }
-        .accounts-list.grid { grid-template-columns: 1fr 1fr; }
-      }
-      @media (max-width: 440px) {
-        .accounts-list.grid { grid-template-columns: 1fr; }
-      }
+      @media (max-width: 960px) { .content { grid-template-columns: minmax(0, 1fr); } .rail { position: static; order: -1; } .rail .panel { display: none; } }
+      @media (max-width: 640px) { .header-tools { width: 100%; flex-wrap: wrap; } .search-box { width: auto; flex: 1 1 100%; } .header-tools .btn { flex: 1; } .view-tools { width: 100%; } .view-switch { margin-left: auto; } .account-card { grid-template-columns: auto minmax(0, 1fr); row-gap: 8px; } .actions { grid-column: 1 / -1; justify-content: flex-start; padding-top: 7px; border-top: 1px solid var(--border-subtle); } h3 { white-space: normal; } .accounts-list.grid { grid-template-columns: 1fr 1fr; } }
+      @media (max-width: 440px) { .accounts-list.grid { grid-template-columns: 1fr; } }
     `,
   ],
 })
-export class AccountsComponent implements OnDestroy {
+export class AccountsComponent implements OnInit, OnDestroy {
   readonly svc = inject(AccountsService);
   private readonly auth = inject(AuthService);
 
@@ -381,9 +384,15 @@ export class AccountsComponent implements OnDestroy {
   readonly query = signal('');
   readonly sort = signal<SortMode>('name');
   readonly view = signal<ViewMode>(readStorage(VIEW_KEY) === 'grid' ? 'grid' : 'list');
-  readonly profileId = signal<string | null>(null);
+  readonly profileId = signal<number | null>(null);
   readonly pendingToggle = signal<Account | null>(null);
   readonly toast = signal('');
+
+  readonly formOpen = signal(false);
+  readonly editTarget = signal<Account | null>(null);
+  readonly formBusy = signal(false);
+  readonly formError = signal('');
+  form = { name: '', email: '', password: '', role: 'student', newPassword: '' };
 
   private toastTimer?: ReturnType<typeof setTimeout>;
 
@@ -399,121 +408,139 @@ export class AccountsComponent implements OnDestroy {
     const result: Record<AccountFilter, number> = { all: 0, student: 0, teacher: 0 };
     for (const a of this.svc.accounts()) {
       result.all++;
-      result[a.role]++;
+      if (a.role === 'student' || a.role === 'teacher') result[a.role]++;
     }
     return result;
   });
 
-  readonly inactiveAccounts = computed(() => this.svc.accounts().filter((a) => a.status === 'inactive'));
+  readonly inactiveAccounts = computed(() => this.svc.accounts().filter(a => !a.isActive));
   readonly inactiveCount = computed(() => this.inactiveAccounts().length);
   readonly activeCount = computed(() => this.roleCounts().all - this.inactiveCount());
   readonly activePct = computed(() => {
     const total = this.roleCounts().all;
     return total ? Math.round((this.activeCount() / total) * 100) : 0;
   });
-
-  readonly profile = computed(() => this.svc.accounts().find((a) => a.id === this.profileId()) ?? null);
+  readonly profile = computed(() => this.svc.accounts().find(a => a.id === this.profileId()) ?? null);
 
   readonly filtered = computed(() => {
     const role = this.roleFilter();
     const q = this.query().trim().toLocaleLowerCase();
     const inactiveOnly = this.inactiveOnly();
     const sort = this.sort();
-    return this.svc
-      .accounts()
-      .filter(
-        (a) =>
-          (role === 'all' || a.role === role) &&
-          (!inactiveOnly || a.status === 'inactive') &&
-          (!q || `${a.name} ${a.email}`.toLocaleLowerCase().includes(q)),
+    return this.svc.accounts()
+      .filter(a =>
+        (role === 'all' || a.role === role) &&
+        (!inactiveOnly || !a.isActive) &&
+        (!q || `${a.name} ${a.email}`.toLocaleLowerCase().includes(q))
       )
       .sort((a, b) => {
-        if (sort === 'courses') return b.courses - a.courses || a.name.localeCompare(b.name, 'fr');
         if (sort === 'role') return a.role.localeCompare(b.role) || a.name.localeCompare(b.name, 'fr');
         return a.name.localeCompare(b.name, 'fr');
       });
   });
 
-  readonly isFiltered = computed(
-    () => !!this.query().trim() || this.roleFilter() !== 'all' || this.inactiveOnly(),
-  );
+  readonly isFiltered = computed(() => !!this.query().trim() || this.roleFilter() !== 'all' || this.inactiveOnly());
 
-  @HostListener('document:keydown', ['$event'])
-  onKey(event: KeyboardEvent): void {
-    if (event.key === 'Escape') {
-      if (this.pendingToggle()) this.pendingToggle.set(null);
-      else this.profileId.set(null);
-      return;
-    }
-    if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || isTypingTarget(event.target) || this.pendingToggle()) return;
-    if (event.key === '/') {
-      event.preventDefault();
-      this.searchInput?.nativeElement.focus();
-    } else if (event.key.toLowerCase() === 'n' && this.isManager()) {
-      event.preventDefault();
-      this.openAddForm();
-    }
+  ngOnInit(): void {
+    this.svc.load().subscribe();
   }
 
   ngOnDestroy(): void {
     clearTimeout(this.toastTimer);
   }
 
-  roleLabel(role: Account['role']): string {
-    return role === 'student' ? 'Étudiant' : 'Enseignant';
+  @HostListener('document:keydown', ['$event'])
+  onKey(event: KeyboardEvent): void {
+    if (event.key === 'Escape') {
+      if (this.formOpen()) { this.closeForm(); return; }
+      if (this.pendingToggle()) { this.pendingToggle.set(null); return; }
+      this.profileId.set(null);
+      return;
+    }
+    if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || isTypingTarget(event.target) || this.pendingToggle() || this.formOpen()) return;
+    if (event.key === '/') { event.preventDefault(); this.searchInput?.nativeElement.focus(); }
+    else if (event.key.toLowerCase() === 'n' && this.isManager()) { event.preventDefault(); this.openCreate(); }
   }
 
-  setQuery(event: Event): void {
-    this.query.set((event.target as HTMLInputElement).value);
-  }
-  setSort(event: Event): void {
-    this.sort.set((event.target as HTMLSelectElement).value as SortMode);
-  }
-  setView(view: ViewMode): void {
-    this.view.set(view);
-    writeStorage(VIEW_KEY, view);
-  }
-  resetFilters(): void {
-    this.query.set('');
-    this.roleFilter.set('all');
-    this.inactiveOnly.set(false);
+  roleLabel(role: AccountRole): string {
+    if (role === 'student') return 'Étudiant';
+    if (role === 'teacher') return 'Enseignant';
+    return 'Manager';
   }
 
-  toggleProfile(id: string): void {
-    this.profileId.update((current) => (current === id ? null : id));
+  setQuery(event: Event): void { this.query.set((event.target as HTMLInputElement).value); }
+  setSort(event: Event): void { this.sort.set((event.target as HTMLSelectElement).value as SortMode); }
+  setView(view: ViewMode): void { this.view.set(view); writeStorage(VIEW_KEY, view); }
+  resetFilters(): void { this.query.set(''); this.roleFilter.set('all'); this.inactiveOnly.set(false); }
+  toggleProfile(id: number): void { this.profileId.update(c => c === id ? null : id); }
+
+  openCreate(): void {
+    this.editTarget.set(null);
+    this.form = { name: '', email: '', password: '', role: 'student', newPassword: '' };
+    this.formError.set('');
+    this.formOpen.set(true);
   }
 
-  openAddForm(): void {
-    this.notify('Formulaire d’ajout de compte — à connecter.');
+  openEdit(a: Account): void {
+    this.editTarget.set(a);
+    this.form = { name: a.name, email: a.email, password: '', role: a.role, newPassword: '' };
+    this.formError.set('');
+    this.formOpen.set(true);
+  }
+
+  closeForm(): void { this.formOpen.set(false); this.editTarget.set(null); }
+
+  submitForm(): void {
+    this.formBusy.set(true);
+    this.formError.set('');
+    const target = this.editTarget();
+    if (target) {
+      const update$ = this.svc.update(target.id, { name: this.form.name, email: this.form.email, role: this.form.role });
+      update$.subscribe({
+        next: () => {
+          if (this.form.newPassword) {
+            this.svc.updatePassword(target.id, this.form.newPassword).subscribe({
+              next: () => { this.formBusy.set(false); this.closeForm(); this.notify('Compte mis à jour.'); },
+              error: (e) => { this.formBusy.set(false); this.formError.set(e.error?.message ?? 'Erreur'); },
+            });
+          } else {
+            this.formBusy.set(false); this.closeForm(); this.notify('Compte mis à jour.');
+          }
+        },
+        error: (e) => { this.formBusy.set(false); this.formError.set(e.error?.message ?? 'Erreur'); },
+      });
+    } else {
+      this.svc.create({ name: this.form.name, email: this.form.email, password: this.form.password, role: this.form.role }).subscribe({
+        next: () => { this.formBusy.set(false); this.closeForm(); this.notify('Compte créé.'); },
+        error: (e) => { this.formBusy.set(false); this.formError.set(e.error?.message ?? 'Erreur'); },
+      });
+    }
   }
 
   toggleConfirmed(): void {
     const a = this.pendingToggle();
     if (!a) return;
-    this.svc.toggleStatus(a.id);
-    this.pendingToggle.set(null);
-    this.notify(`${a.name} — compte ${a.status === 'active' ? 'désactivé' : 'réactivé'}.`);
+    this.svc.toggleActive(a.id).subscribe({
+      next: (updated) => {
+        this.pendingToggle.set(null);
+        this.notify(`${a.name} — compte ${updated.isActive ? 'réactivé' : 'désactivé'}.`);
+      },
+      error: (e) => { this.pendingToggle.set(null); this.notify(e.error?.message ?? 'Erreur'); },
+    });
   }
 
   async copyEmail(email: string): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(email);
-      this.notify('Email copié.');
-    } catch {
-      this.notify('Copie impossible dans ce navigateur.');
-    }
+    try { await navigator.clipboard.writeText(email); this.notify('Email copié.'); }
+    catch { this.notify('Copie impossible dans ce navigateur.'); }
   }
 
   exportCsv(): void {
     const rows = [
-      ['Nom', 'Email', 'Rôle', 'Statut', 'Cours', 'Inscrit le'],
-      ...this.filtered().map((a) => [
-        a.name,
-        a.email,
-        this.roleLabel(a.role),
-        a.status === 'active' ? 'Actif' : 'Inactif',
-        String(a.courses),
-        a.joinDate,
+      ['Nom', 'Email', 'Rôle', 'Statut', 'Inscrit le'],
+      ...this.filtered().map(a => [
+        a.name, a.email, this.roleLabel(a.role),
+        a.isActive ? 'Actif' : 'Inactif',
+        new Date(a.createdAt).toLocaleDateString('fr-FR'),
       ]),
     ];
     downloadCsv('comptes.csv', rows);

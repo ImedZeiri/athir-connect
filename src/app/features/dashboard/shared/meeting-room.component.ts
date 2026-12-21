@@ -30,6 +30,8 @@ import { MeetingAttachmentsService } from '../../../core/services/meeting-attach
 import { MeetingAttachmentsComponent } from './meeting-attachments.component';
 import { WhiteboardComponent } from './whiteboard.component';
 import { canModerateTarget, isModerator, ModerationAction, ModerationCommand } from './meeting-permissions';
+import { RoomSyncService, RemoteParticipant } from '../../../core/services/room-sync.service';
+import { RecordingsService } from '../../../core/services/recordings.service';
 
 interface Participant {
   id: string;
@@ -52,11 +54,7 @@ type Panel = 'people' | 'chat' | 'notes' | 'files';
 type Device = 'camera' | 'mic' | 'screen';
 
 
-const DEMO_GUESTS: Omit<Participant, 'isLocal' | 'handUp'>[] = [
-  { id: 'sonia', name: 'Sonia Mansouri', role: 'Enseignante', initials: 'SM', cameraOn: true, micOn: true },
-  { id: 'yassine', name: 'Yassine Hamdi', role: 'Participant', initials: 'YH', cameraOn: false, micOn: true },
-  { id: 'nour', name: 'Nour Ben Salah', role: 'Participant', initials: 'NB', cameraOn: true, micOn: false },
-];
+const DEMO_GUESTS: never[] = [];
 
 @Component({
   selector: 'app-meeting-room',
@@ -146,16 +144,23 @@ const DEMO_GUESTS: Omit<Participant, 'isLocal' | 'handUp'>[] = [
                     <span>Votre écran partagé</span>
                     <button type="button" class="btn btn-danger" (click)="toggleScreen()">Arrêter le partage</button>
                   </div>
+                } @else if (remoteScreenStream()) {
+                  <div class="share">
+                    <video autoplay playsinline [muted]="false" [srcObject]="remoteScreenStream()!"></video>
+                    <span>Partage d'écran distant</span>
+                  </div>
                 }
                 <div class="grid" [class]="'grid ' + layoutMode()" [style.--cols]="columns()" [style.--others]="participants().length - 1">
                   @for (p of participants(); track p.id) {
                     <article class="tile" [class.pinned]="pinnedId() === p.id" [class.speaking]="p.isLocal && micLevel() > 12" (dblclick)="togglePinned(p.id)">
                       @if (p.isLocal && cameraStream()) {
                         <video [class.mirror]="mirror()" autoplay playsinline [muted]="true" [srcObject]="cameraStream()"></video>
+                      } @else if (!p.isLocal && remoteStreams().get(p.id)?.getVideoTracks()?.length) {
+                        <video autoplay playsinline [muted]="false" [srcObject]="remoteStreams().get(p.id)!"></video>
                       } @else {
                         <div class="placeholder" [class.lit]="p.cameraOn">
                           <span class="avatar big">{{ p.initials }}</span>
-                          <small>{{ p.cameraOn ? 'Vidéo simulée' : 'Caméra désactivée' }}</small>
+                          <small>{{ (!p.isLocal && p.cameraOn) ? 'Connexion en cours…' : 'Caméra désactivée' }}</small>
                         </div>
                       }
                       @if (p.handUp) {
@@ -598,6 +603,8 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   private readonly attachments = inject(MeetingAttachmentsService);
+  private readonly roomSync = inject(RoomSyncService);
+  private readonly recordingsSvc = inject(RecordingsService);
   readonly role = this.auth.role;
   readonly attachmentCount = computed(() => this.attachments.count(this.meeting.id));
   readonly canModerate = computed(() => isModerator(this.role()));
@@ -614,11 +621,13 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
   readonly recordSeconds = signal(0);
   readonly seconds = signal(0);
 
-  readonly guests = signal<Participant[]>([]);
+  readonly guests = this.roomSync.participants;
+  readonly remoteStreams = this.roomSync.remoteStreams;
+  readonly remoteScreenStream = this.roomSync.remoteScreenStream;
   readonly handUp = signal(false);
   readonly participants = computed<Participant[]>(() => [
     {
-      id: 'local',
+      id: this.roomSync.myId || 'local',
       name: this.myName,
       role: 'Vous',
       initials: this.myInitials,
@@ -627,7 +636,16 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
       micOn: !!this.micStream(),
       handUp: this.handUp(),
     },
-    ...this.guests(),
+    ...this.roomSync.participants().map(p => ({
+      id: p.socketId,
+      name: p.name,
+      role: p.role,
+      initials: p.initials,
+      isLocal: false,
+      cameraOn: p.cameraOn,
+      micOn: p.micOn,
+      handUp: p.handUp,
+    })),
   ]);
   readonly peopleQuery = signal('');
   readonly visiblePeople = computed(() => {
@@ -637,8 +655,8 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
       .filter((p) => !query || p.name.toLocaleLowerCase().includes(query))
       .sort((a, b) => Number(b.handUp) - Number(a.handUp));
   });
-  readonly liveMics = computed(() => this.guests().filter((g) => g.micOn).length);
-  readonly liveCameras = computed(() => this.guests().filter((g) => g.cameraOn).length);
+  readonly liveMics = computed(() => this.roomSync.participants().filter((g) => g.micOn).length);
+  readonly liveCameras = computed(() => this.roomSync.participants().filter((g) => g.cameraOn).length);
   readonly handCount = computed(() => this.participants().filter((p) => p.handUp).length);
   readonly layoutMode = computed(() => {
     if (this.screenStream()) return 'sharing';
@@ -656,7 +674,7 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
   readonly whiteboardOpen = signal(false);
   readonly reactionsOpen = signal(false);
   readonly reaction = signal('');
-  readonly messages = signal<RoomMessage[]>([]);
+  readonly messages = this.roomSync.messages;
   readonly draft = signal('');
   readonly notes = signal('');
   readonly notesStatus = signal('Sauvegarde automatique sur cet appareil.');
@@ -711,6 +729,7 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
   private readonly recVideos = new Map<'screen' | 'camera', HTMLVideoElement>();
   private recStartedAt = 0;
   /** Branche / débranche le micro dans l’enregistrement en cours, sans l’interrompre. */
+  private moderationTimer?: ReturnType<typeof setInterval>;
   private readonly recMicSync = effect(() => {
     const mic = this.micStream();
     untracked(() => this.syncRecordingMic(mic));
@@ -734,18 +753,46 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
-    this.guests.set(DEMO_GUESTS.map((guest) => ({ ...guest, isLocal: false, handUp: false })));
     this.notes.set(readStorage(this.notesKey) ?? '');
+    this.roomSync.connect(this.meeting.id, false, false);
+    this.syncLocalStreams();
+    // Charger les pièces jointes existantes et s'abonner aux mises à jour temps réel
+    void this.attachments.loadForMeeting(this.meeting.id);
+    // Surveiller les commandes de modération reçues
+    this.moderationTimer = setInterval(() => {
+      const event = this.roomSync.moderationEvent();
+      if (!event) return;
+      this.roomSync.moderationEvent.set(null);
+      switch (event.action) {
+        case 'disable-mic':
+          if (this.micStream()) this.stopMic();
+          this.notify('Votre micro a été coupé par un modérateur.');
+          break;
+        case 'disable-camera':
+          this.stopStream(this.cameraStream());
+          this.cameraStream.set(null);
+          this.notify('Votre caméra a été coupée par un modérateur.');
+          break;
+        case 'lower-hand':
+          this.handUp.set(false);
+          break;
+        case 'remove':
+          this.leave();
+          break;
+      }
+    }, 300);
   }
 
   ngOnDestroy(): void {
     this.destroyed = true;
+    this.roomSync.disconnect();
     this.exitFullscreen();
     this.stopRecording();
     this.stopStream(this.cameraStream());
     this.stopStream(this.screenStream());
     this.stopMic();
     clearInterval(this.clockTimer);
+    clearInterval(this.moderationTimer);
     clearTimeout(this.toastTimer);
     clearTimeout(this.reactionTimer);
   }
@@ -844,9 +891,11 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
   }
 
   join(): void {
-    // La demande de plein écran doit partir directement du clic.
     if (this.startFullscreen() && !document.fullscreenElement) void this.toggleFullscreen();
     this.joined.set(true);
+    // Rejoindre la room WebSocket avec l'état initial
+    this.roomSync.connect(this.meeting.id, !!this.cameraStream(), !!this.micStream());
+    this.syncLocalStreams();
     const start = Date.now();
     this.clockTimer = setInterval(() => {
       this.seconds.set(Math.floor((Date.now() - start) / 1000));
@@ -859,29 +908,37 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     if (active) {
       this.stopStream(active);
       this.cameraStream.set(null);
+      if (this.joined()) this.roomSync.updateState({ cameraOn: false });
+      this.syncLocalStreams();
       return;
     }
     const stream = await this.request('camera', () => navigator.mediaDevices.getUserMedia({ video: this.videoConstraints() }));
     if (!stream) return;
     this.watchTrack(stream, () => {
-      if (this.cameraStream() === stream) this.cameraStream.set(null);
+      if (this.cameraStream() === stream) { this.cameraStream.set(null); if (this.joined()) this.roomSync.updateState({ cameraOn: false }); this.syncLocalStreams(); }
     });
     this.cameraStream.set(stream);
+    if (this.joined()) this.roomSync.updateState({ cameraOn: true });
+    this.syncLocalStreams();
   }
 
   async toggleMic(): Promise<void> {
     const active = this.micStream();
     if (active) {
       this.stopMic();
+      if (this.joined()) this.roomSync.updateState({ micOn: false });
+      this.syncLocalStreams();
       return;
     }
     const stream = await this.request('mic', () => navigator.mediaDevices.getUserMedia({ audio: this.constraint(this.micId()) }));
     if (!stream) return;
     this.watchTrack(stream, () => {
-      if (this.micStream() === stream) this.stopMic();
+      if (this.micStream() === stream) { this.stopMic(); if (this.joined()) this.roomSync.updateState({ micOn: false }); this.syncLocalStreams(); }
     });
     this.micStream.set(stream);
     this.startMeter(stream);
+    if (this.joined()) this.roomSync.updateState({ micOn: true });
+    this.syncLocalStreams();
   }
 
   async toggleScreen(): Promise<void> {
@@ -893,11 +950,11 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     const stream = await this.request('screen', () => navigator.mediaDevices.getDisplayMedia({ video: { width: { ideal: 2560 }, height: { ideal: 1440 }, frameRate: { ideal: 30 } } }));
     if (!stream) return;
     const screenTrack = stream.getVideoTracks()[0];
-    // Privilégie la netteté du texte plutôt que la fluidité.
     if (screenTrack && 'contentHint' in screenTrack) screenTrack.contentHint = 'detail';
-    screenTrack?.addEventListener('ended', () => this.stopScreen());
+    screenTrack?.addEventListener('ended', () => { this.stopScreen(); });
     this.screenStream.set(stream);
     this.whiteboardOpen.set(false);
+    this.syncLocalStreams();
   }
 
   toggleWhiteboard(): void {
@@ -907,6 +964,7 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
 
   toggleHand(): void {
     this.handUp.update((up) => !up);
+    this.roomSync.updateState({ handUp: !this.handUp() });
   }
 
   togglePinned(id: string): void {
@@ -921,12 +979,10 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     this.reactionTimer = setTimeout(() => this.reaction.set(''), 2400);
   }
 
-  /** Coupe le micro ou la caméra d’un participant. Aucune méthode ne permet de les réactiver. */
+  /** Coupe le micro ou la caméra d’un participant via WebSocket. */
   disableGuest(id: string, action: 'disable-mic' | 'disable-camera'): void {
-    if (!this.allowed(action, id)) return;
-    const field = action === 'disable-mic' ? 'micOn' : 'cameraOn';
-    this.updateGuests((g) => g.id === id, { [field]: false });
-    this.moderation.emit({ action, targetId: id });
+    if (!this.canModerate()) return;
+    this.roomSync.sendModeration(action, id);
   }
 
   muteAll(): void {
@@ -938,15 +994,14 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
   }
 
   lowerHand(id: string): void {
-    if (!this.allowed('lower-hand', id)) return;
-    this.updateGuests((g) => g.id === id, { handUp: false });
-    this.moderation.emit({ action: 'lower-hand', targetId: id });
+    if (!this.canModerate()) return;
+    this.roomSync.sendModeration('lower-hand', id);
   }
 
   lowerHands(): void {
     if (!this.canModerate()) return;
     this.handUp.set(false);
-    this.guests().filter((g) => g.handUp).forEach((g) => this.lowerHand(g.id));
+    this.roomSync.participants().filter((g) => g.handUp).forEach((g) => this.lowerHand(g.socketId));
   }
 
   askRemove(participant: Participant): void {
@@ -955,10 +1010,9 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
 
   removeGuest(id: string): void {
     this.removal.set(null);
-    if (!this.allowed('remove', id)) return;
-    this.guests.update((list) => list.filter((g) => g.id !== id));
+    if (!this.canModerate()) return;
+    this.roomSync.sendModeration('remove', id);
     if (this.pinnedId() === id) this.pinnedId.set(null);
-    this.moderation.emit({ action: 'remove', targetId: id });
     this.notify('Participant retiré de la salle.');
   }
 
@@ -996,20 +1050,19 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
   private disableAll(action: 'disable-mic' | 'disable-camera', message: string): void {
     if (!this.canModerate()) return;
     const field = action === 'disable-mic' ? 'micOn' : 'cameraOn';
-    this.guests().filter((g) => g[field]).forEach((g) => this.disableGuest(g.id, action));
+    this.roomSync.participants().filter((g) => g[field as keyof typeof g]).forEach((g) => this.disableGuest(g.socketId, action));
     this.notify(message);
   }
 
-  private updateGuests(match: (g: Participant) => boolean, patch: Partial<Participant>): void {
-    this.guests.update((list) => list.map((g) => (match(g) ? { ...g, ...patch } : g)));
+  private updateGuests(_match: (g: Participant) => boolean, _patch: Partial<Participant>): void {
+    // State is now managed server-side via WebSocket
   }
 
   send(event: Event): void {
     event.preventDefault();
     const text = this.draft().trim();
     if (!text) return;
-    const time = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-    this.messages.update((list) => [...list, { id: Date.now() + list.length, text, time }]);
+    this.roomSync.sendMessage(text);
     this.draft.set('');
   }
 
@@ -1097,15 +1150,24 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
         if (e.data.size) chunks.push(e.data);
       };
       recorder.onstop = () => {
-        // Un nouvel enregistrement a pu démarrer entre-temps : on ne libère que les ressources de celui-ci.
         if (!this.recorder) this.releaseRecordingResources();
         else void audioContext.close().catch(() => undefined);
         this.recording.set(!!this.recorder);
         if (!chunks.length) return;
         const type = recorder.mimeType || chunks[0].type;
-        const url = URL.createObjectURL(new Blob(chunks, { type }));
-        downloadFile(url, fileBase + (type.includes('mp4') ? '.mp4' : '.webm'));
+        const blob = new Blob(chunks, { type });
+        const ext = type.includes('mp4') ? '.mp4' : '.webm';
+        const fileName = fileBase + ext;
+        // Téléchargement local
+        const url = URL.createObjectURL(blob);
+        downloadFile(url, fileName);
         setTimeout(() => URL.revokeObjectURL(url), 1000);
+        // Upload sur S3
+        const file = new File([blob], fileName, { type });
+        const durationSec = Math.round((Date.now() - this.recStartedAt) / 1000);
+        void this.recordingsSvc.upload(file, this.meeting.title, this.meeting.meetingId, durationSec)
+          .then(() => { if (!this.destroyed) this.notify('Enregistrement sauvegardé sur AWS S3.'); })
+          .catch(() => { if (!this.destroyed) this.notify('Enregistrement téléchargé localement (upload S3 échoué).'); });
         if (!this.destroyed) this.notify('Enregistrement téléchargé sur cet appareil.');
       };
       recorder.start(1000);
@@ -1477,6 +1539,18 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     if (!stream) return;
     this.stopStream(stream);
     this.screenStream.set(null);
+    this.syncLocalStreams();
+  }
+
+  private syncLocalStreams(): void {
+    const streams: MediaStream[] = [];
+    const cam = this.cameraStream();
+    const mic = this.micStream();
+    const screen = this.screenStream();
+    if (cam) streams.push(cam);
+    if (mic) streams.push(mic);
+    if (screen) streams.push(screen);
+    this.roomSync.setLocalStreams(streams);
   }
 
   private stopMic(): void {

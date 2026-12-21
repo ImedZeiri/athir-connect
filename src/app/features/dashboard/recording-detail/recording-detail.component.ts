@@ -9,6 +9,7 @@ import {
   Recording,
   RecordingsService,
 } from '../../../core/services/recordings.service';
+import { MeetingAttachmentsService } from '../../../core/services/meeting-attachments.service';
 import { MeetingAttachmentsComponent } from '../shared/meeting-attachments.component';
 import { downloadFile, initialsOf, MEETING_THEME, MeetIconComponent } from '../shared/meetings-shared';
 
@@ -43,14 +44,14 @@ const CYCLES: Record<RecurrenceCycle, string> = {
               <span><app-meet-icon name="eye" />{{ rec.views }} vue(s)</span>
             </div>
           </div>
-          <button type="button" class="btn btn-outline" (click)="download(rec)"><app-meet-icon name="download" /> Télécharger</button>
+          <div class="header-btns"><button type="button" class="btn btn-primary" (click)="play(rec)"><app-meet-icon name="play" /> Lire</button><button type="button" class="btn btn-outline" (click)="download(rec)"><app-meet-icon name="download" /> Télécharger</button></div>
         </header>
 
         <div class="content">
           <section class="main-col">
             <div class="screen">
-              @if (rec.url) {
-                <video [src]="rec.url" controls playsinline></video>
+              @if (videoUrl(); as vUrl) {
+                <video [src]="vUrl" controls playsinline autoplay></video>
               } @else {
                 <div class="no-video">
                   <span class="play"><app-meet-icon name="play" /></span>
@@ -153,20 +154,19 @@ export class RecordingDetailComponent implements OnInit, OnDestroy {
   private readonly router = inject(Router);
   private readonly recordings = inject(RecordingsService);
   private readonly meetings = inject(MeetingsService);
+  private readonly attachmentsSvc = inject(MeetingAttachmentsService);
   private readonly auth = inject(AuthService);
   readonly role = this.auth.role;
 
   private readonly id = signal(this.route.snapshot.paramMap.get('id') ?? '');
   readonly toast = signal('');
   private toastTimer?: ReturnType<typeof setTimeout>;
-  private counted = '';
+  readonly videoUrl = signal<string | null>(null);
 
-  readonly recording = computed<Recording | null>(() => {
-    const id = this.id();
-    return this.recordings.recordings().find((r) => r.id === id) ?? null;
-  });
+  readonly recording = computed<Recording | null>(() =>
+    this.recordings.recordings().find((r) => r.id === this.id()) ?? null
+  );
 
-  /** Réunion d’origine : par identifiant, à défaut par titre. */
   readonly meeting = computed(() => {
     const rec = this.recording();
     if (!rec) return null;
@@ -179,19 +179,30 @@ export class RecordingDetailComponent implements OnInit, OnDestroy {
     );
   });
 
-  /** Clé des pièces jointes : celle de la réunion si elle est connue, sinon celle de l’enregistrement. */
-  readonly attachmentsKey = computed(() => this.meeting()?.id ?? 'recording-' + this.id());
+  /** Clé des pièces jointes : réunion liée en priorité, sinon meetingId de l'enregistrement */
+  readonly attachmentsKey = computed(() =>
+    this.meeting()?.id ?? this.recording()?.meetingId ?? ''
+  );
 
   ngOnInit(): void {
-    // Le paramètre peut changer sans recréer le composant (navigation d’un replay à l’autre).
-    this.route.paramMap.subscribe((params) => {
+    this.route.paramMap.subscribe(async (params) => {
       const id = params.get('id') ?? '';
       this.id.set(id);
-      if (id && this.counted !== id && this.recordings.find(id)) {
-        this.counted = id;
-        this.recordings.addView(id);
-      }
+      this.videoUrl.set(null);
+      // Charger les enregistrements si nécessaire
+      if (!this.recordings.recordings().length) await this.recordings.loadAll();
+      // Lancer la vidéo automatiquement
+      const rec = this.recording();
+      if (rec) void this.play(rec);
+      // Charger les pièces jointes liées à la réunion
+      const key = this.attachmentsKey();
+      if (key) void this.attachmentsSvc.loadForMeeting(key);
     });
+  }
+
+  async play(rec: Recording): Promise<void> {
+    const url = await this.recordings.getUrl(rec.id);
+    this.videoUrl.set(url);
   }
 
   ngOnDestroy(): void {
@@ -202,37 +213,22 @@ export class RecordingDetailComponent implements OnInit, OnDestroy {
     void this.router.navigateByUrl(this.router.url.split(/[?#]/)[0].replace(/\/+$/, '').replace(/\/[^/]+$/, '') || '/');
   }
 
-  initials(name: string): string {
-    return initialsOf(name);
-  }
-
-  day(iso: string): string {
-    return formatDay(iso);
-  }
-
-  duration(seconds: number): string {
-    return formatDuration(seconds);
-  }
-
-  size(mb: number): string {
-    return formatMegabytes(mb);
-  }
-
-  cycle(cycle: RecurrenceCycle): string {
-    return CYCLES[cycle];
-  }
-
+  initials(name: string): string { return initialsOf(name); }
+  day(iso: string): string { return formatDay(iso); }
+  duration(seconds: number): string { return formatDuration(seconds); }
+  size(mb: number): string { return formatMegabytes(mb); }
+  cycle(cycle: RecurrenceCycle): string { return CYCLES[cycle]; }
   statusLabel(status: string): string {
     return status === 'live' ? 'En direct' : status === 'upcoming' ? 'À venir' : 'Terminée';
   }
 
   download(rec: Recording): void {
-    if (!rec.url) {
-      clearTimeout(this.toastTimer);
-      this.toast.set('Téléchargement disponible lorsque les enregistrements seront reliés à l’application.');
-      this.toastTimer = setTimeout(() => this.toast.set(''), 2600);
-      return;
-    }
-    downloadFile(rec.url, rec.title + '.mp4');
+    this.recordings.getUrl(rec.id)
+      .then(url => downloadFile(url, rec.title + '.mp4'))
+      .catch(() => {
+        clearTimeout(this.toastTimer);
+        this.toast.set('Téléchargement indisponible.');
+        this.toastTimer = setTimeout(() => this.toast.set(''), 2600);
+      });
   }
 }

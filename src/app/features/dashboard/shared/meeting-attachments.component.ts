@@ -54,7 +54,7 @@ function previewKind(mime: string): Preview {
     `,
   ],
 })
-export class AttachmentThumbComponent implements OnChanges, OnDestroy {
+export class AttachmentThumbComponent implements OnChanges {
   @Input({ required: true }) attachment!: MeetingAttachment;
   private readonly service = inject(MeetingAttachmentsService);
   readonly url = signal('');
@@ -68,20 +68,9 @@ export class AttachmentThumbComponent implements OnChanges, OnDestroy {
   async ngOnChanges(): Promise<void> {
     if (previewKind(this.attachment.mime) !== 'image' || this.current === this.attachment.id) return;
     this.current = this.attachment.id;
-    const blob = await this.service.blob(this.attachment.id);
-    if (!blob || this.current !== this.attachment.id) return;
-    this.release();
-    this.url.set(URL.createObjectURL(blob));
-  }
-
-  ngOnDestroy(): void {
-    this.current = '';
-    this.release();
-  }
-
-  private release(): void {
-    const old = this.url();
-    if (old) URL.revokeObjectURL(old);
+    const url = await this.service.blob(this.attachment.id);
+    if (!url || this.current !== this.attachment.id) return;
+    this.url.set(url);
   }
 }
 
@@ -353,13 +342,12 @@ export class MeetingAttachmentsComponent implements OnDestroy {
   }
 
   async open(file: MeetingAttachment): Promise<void> {
-    const blob = await this.service.blob(file.id);
-    if (!blob) {
-      this.notify('Fichier introuvable sur cet appareil.');
+    const url = await this.service.blob(file.id);
+    if (!url) {
+      this.notify('Fichier introuvable.');
       return;
     }
     this.closeViewer();
-    const url = URL.createObjectURL(blob);
     this.viewer.set({ file, url, safeUrl: this.sanitizer.bypassSecurityTrustResourceUrl(url), kind: previewKind(file.mime) });
   }
 
@@ -372,20 +360,16 @@ export class MeetingAttachmentsComponent implements OnDestroy {
   }
 
   closeViewer(): void {
-    const current = this.viewer();
-    if (current) URL.revokeObjectURL(current.url);
     this.viewer.set(null);
   }
 
   async download(file: MeetingAttachment): Promise<void> {
-    const blob = await this.service.blob(file.id);
-    if (!blob) {
-      this.notify('Fichier introuvable sur cet appareil.');
+    const url = await this.service.blob(file.id);
+    if (!url) {
+      this.notify('Fichier introuvable.');
       return;
     }
-    const url = URL.createObjectURL(blob);
     downloadFile(url, file.name);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   async confirmDelete(file: MeetingAttachment): Promise<void> {

@@ -100,6 +100,24 @@ export const routes: Routes = [
     data: { titleKey: 'app.accounts' }
   },
   {
+    path: 'archive',
+    canActivate: [authGuard],
+    loadComponent: () => import('./features/dashboard/archive/archive.component').then((m) => m.ArchiveComponent),
+    data: { titleKey: 'app.archive' }
+  },
+  {
+    path: 'archive/trash',
+    canActivate: [authGuard],
+    loadComponent: () => import('./features/dashboard/archive/archive-trash.component').then((m) => m.ArchiveTrashComponent),
+    data: { titleKey: 'app.archive' }
+  },
+  {
+    path: 'archive/:id',
+    canActivate: [authGuard],
+    loadComponent: () => import('./features/dashboard/archive/archive-folder-detail.component').then((m) => m.ArchiveFolderDetailComponent),
+    data: { titleKey: 'app.archive' }
+  },
+  {
     path: '**',
     loadComponent: () => import('./features/not-found/not-found-page.component').then((m) => m.NotFoundPageComponent),
     data: { titleKey: 'seo.notFoundTitle' }

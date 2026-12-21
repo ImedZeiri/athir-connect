@@ -1,42 +1,60 @@
-import { Injectable, signal } from '@angular/core';
+import { Injectable, signal, inject } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { firstValueFrom } from 'rxjs';
 
 export interface Recording {
   id: string;
   title: string;
   host: string;
-  /** Date ISO (AAAA-MM-JJ) : permet un vrai tri chronologique. */
+  hostId: number;
   date: string;
   durationSec: number;
   sizeMb: number;
   views: number;
-  /** Identifiant de la réunion d’origine (celui de MeetingsService). */
   meetingId?: string;
-  /** URL de la vidéo, à renseigner quand le stockage sera relié à l’application. */
-  url?: string;
 }
 
-/** Source unique des enregistrements, partagée par la liste et la page de détail. */
+const API = 'http://localhost:3000/api';
+
 @Injectable({ providedIn: 'root' })
 export class RecordingsService {
-  readonly recordings = signal<Recording[]>([
-    { id: 'R1', title: 'Allemand B1 — Leçon 7 : Les verbes modaux', host: 'Sonia Mansouri', date: '2025-01-13', durationSec: 5284, sizeMb: 420, views: 14 },
-    { id: 'R2', title: 'IELTS — Writing Task 2 Stratégies', host: 'Yassine Hamdi', date: '2025-01-10', durationSec: 6930, sizeMb: 560, views: 22 },
-    { id: 'R3', title: 'Visa Étudiant France — Documents requis', host: 'Nadia Chaabane', date: '2025-01-08', durationSec: 3492, sizeMb: 280, views: 31 },
-    { id: 'R4', title: 'Français A2 — Conjugaison passé composé', host: 'Sonia Mansouri', date: '2025-01-06', durationSec: 4245, sizeMb: 340, views: 18 },
-    { id: 'R5', title: 'Admission Master — Choix des universités', host: 'Yassine Hamdi', date: '2025-01-03', durationSec: 2720, sizeMb: 210, views: 9 },
-    { id: 'R6', title: 'Allemand B1 — Leçon 6 : La grammaire des cas', host: 'Sonia Mansouri', date: '2024-12-30', durationSec: 5538, sizeMb: 450, views: 16 },
-  ]);
+  private readonly http = inject(HttpClient);
+  readonly recordings = signal<Recording[]>([]);
+
+  async loadAll(): Promise<void> {
+    const list = await firstValueFrom(this.http.get<Recording[]>(`${API}/recordings`));
+    this.recordings.set(list);
+  }
 
   find(id: string): Recording | null {
-    return this.recordings().find((r) => r.id === id) ?? null;
+    return this.recordings().find(r => r.id === id) ?? null;
   }
 
-  addView(id: string): void {
-    this.recordings.update((list) => list.map((r) => (r.id === id ? { ...r, views: r.views + 1 } : r)));
+  async upload(file: File, title: string, meetingId?: string, durationSec?: number): Promise<Recording> {
+    const form = new FormData();
+    form.append('file', file);
+    const params: Record<string, string> = { title };
+    if (meetingId) params['meetingId'] = meetingId;
+    if (durationSec != null) params['durationSec'] = String(durationSec);
+    const qs = new URLSearchParams(params).toString();
+    const rec = await firstValueFrom(
+      this.http.post<Recording>(`${API}/recordings?${qs}`, form)
+    );
+    this.recordings.update(list => [rec, ...list]);
+    return rec;
   }
 
-  remove(id: string): void {
-    this.recordings.update((list) => list.filter((r) => r.id !== id));
+  async getUrl(id: string): Promise<string> {
+    const { url } = await firstValueFrom(
+      this.http.get<{ url: string }>(`${API}/recordings/${id}/url`)
+    );
+    this.recordings.update(list => list.map(r => r.id === id ? { ...r, views: r.views + 1 } : r));
+    return url;
+  }
+
+  async remove(id: string): Promise<void> {
+    await firstValueFrom(this.http.delete(`${API}/recordings/${id}`));
+    this.recordings.update(list => list.filter(r => r.id !== id));
   }
 }
 
@@ -44,7 +62,7 @@ export function formatDuration(seconds: number): string {
   const h = Math.floor(seconds / 3600);
   const m = Math.floor((seconds % 3600) / 60);
   const s = seconds % 60;
-  const pad = (value: number): string => String(value).padStart(2, '0');
+  const pad = (v: number) => String(v).padStart(2, '0');
   return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
 }
 
