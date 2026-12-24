@@ -5,6 +5,7 @@ import {
   HostListener,
   inject,
   OnDestroy,
+  OnInit,
   signal,
   ViewChild,
 } from '@angular/core';
@@ -14,7 +15,8 @@ import {
   Registration,
 } from '../../../core/services/registrations.service';
 import { AuthService } from '../../../core/services/auth.service';
-import { isTypingTarget, MEETING_THEME, MeetIconComponent } from '../shared/meetings-shared';
+import { MeetIconComponent, isTypingTarget, MEETING_THEME } from '../shared/meetings-shared';
+import { SlicePipe, UpperCasePipe, DatePipe } from '@angular/common';
 
 type SortMode = 'status' | 'student' | 'course';
 type Status = Registration['status'];
@@ -44,7 +46,7 @@ function downloadCsv(filename: string, rows: string[][]): void {
 @Component({
   selector: 'app-registrations',
   standalone: true,
-  imports: [MeetIconComponent],
+  imports: [MeetIconComponent, SlicePipe, UpperCasePipe, DatePipe],
   template: `
     <main class="page-wrap">
       <header class="page-header">
@@ -137,19 +139,19 @@ function downloadCsv(filename: string, rows: string[][]): void {
                   @if (isManager()) {
                     <input type="checkbox" class="check" [disabled]="r.status !== 'pending'"
                       [checked]="isSelected(r.id)" (change)="toggleSelect(r.id)"
-                      [attr.aria-label]="'Sélectionner ' + r.student" />
+                      [attr.aria-label]="'Sélectionner ' + r.name" />
                   }
-                  <span class="avatar" aria-hidden="true">{{ r.avatar }}</span>
+                  <span class="avatar" aria-hidden="true">{{ r.name | slice:0:2 | uppercase }}</span>
                 </div>
 
                 <div class="info">
                   <div class="title-line">
-                    <h3 [title]="r.student">{{ r.student }}</h3>
+                    <h3 [title]="r.name">{{ r.name }}</h3>
                     <span [class]="'badge ' + r.status"><i></i>{{ statusLabel(r.status) }}</span>
                   </div>
                   <div class="meta">
-                    <span><app-meet-icon name="list" />{{ r.course }}</span>
-                    <span><app-meet-icon name="calendar" />{{ r.date }}</span>
+                    <span><app-meet-icon name="list" />{{ r.service }}</span>
+                    <span><app-meet-icon name="calendar" />{{ r.createdAt | date:'d MMM yyyy' }}</span>
                     @if (isManager()) {
                       <button type="button" class="mail" (click)="copyEmail(r.email)" title="Copier l’email">
                         {{ r.email }} <app-meet-icon name="copy" />
@@ -218,7 +220,7 @@ function downloadCsv(filename: string, rows: string[][]): void {
         <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="cancel-title" (click)="$event.stopPropagation()">
           <span class="kicker">Confirmation</span>
           <h2 id="cancel-title">Annuler l’inscription ?</h2>
-          <p>{{ target.student }} — {{ target.course }}</p>
+          <p>{{ target.name }} — {{ target.service }}</p>
           <div class="dialog-actions">
             <button type="button" class="btn btn-outline" (click)="pendingCancel.set(null)">Retour</button>
             <button type="button" class="btn btn-danger" (click)="cancelConfirmed()">Confirmer l’annulation</button>
@@ -335,7 +337,7 @@ function downloadCsv(filename: string, rows: string[][]): void {
     `,
   ],
 })
-export class RegistrationsComponent implements OnDestroy {
+export class RegistrationsComponent implements OnInit, OnDestroy {
   readonly svc = inject(RegistrationsService);
   private readonly auth = inject(AuthService);
 
@@ -344,12 +346,12 @@ export class RegistrationsComponent implements OnDestroy {
   readonly statusFilter = signal<RegistrationFilter>('all');
   readonly courseFilter = signal('all');
   readonly sort = signal<SortMode>('status');
-  readonly selected = signal<string[]>([]);
+  readonly selected = signal<number[]>([]);
   readonly pendingCancel = signal<Registration | null>(null);
   readonly toast = signal('');
   readonly undoable = signal(false);
 
-  private undoSnapshot: [string, Status][] = [];
+  private undoSnapshot: [number, Status][] = [];
   private toastTimer?: ReturnType<typeof setTimeout>;
 
   @ViewChild('search') private searchInput?: ElementRef<HTMLInputElement>;
@@ -371,13 +373,13 @@ export class RegistrationsComponent implements OnDestroy {
   });
 
   readonly courses = computed(() =>
-    [...new Set(this.svc.registrations().map((r) => r.course))].sort((a, b) => a.localeCompare(b, 'fr')),
+    [...new Set(this.svc.registrations().map((r) => r.service))].sort((a, b) => a.localeCompare(b, 'fr')),
   );
 
   readonly topCourses = computed(() => {
     const map = new Map<string, number>();
     for (const r of this.svc.registrations()) {
-      if (r.status !== 'cancelled') map.set(r.course, (map.get(r.course) ?? 0) + 1);
+      if (r.status !== 'cancelled') map.set(r.service, (map.get(r.service) ?? 0) + 1);
     }
     const top = [...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
     const max = top[0]?.[1] ?? 1;
@@ -395,12 +397,12 @@ export class RegistrationsComponent implements OnDestroy {
       .filter(
         (r) =>
           (status === 'all' || r.status === status) &&
-          (course === 'all' || r.course === course) &&
-          (!q || [r.student, r.course, manager ? r.email : ''].join(' ').toLocaleLowerCase().includes(q)),
+          (course === 'all' || r.service === course) &&
+          (!q || [r.name, r.service, manager ? r.email : ''].join(' ').toLocaleLowerCase().includes(q)),
       )
       .sort((a, b) => {
-        if (sort === 'student') return a.student.localeCompare(b.student, 'fr');
-        if (sort === 'course') return a.course.localeCompare(b.course, 'fr') || a.student.localeCompare(b.student, 'fr');
+        if (sort === 'student') return a.name.localeCompare(b.name, 'fr');
+        if (sort === 'course') return a.service.localeCompare(b.service, 'fr') || a.name.localeCompare(b.name, 'fr');
         return STATUS_ORDER[a.status] - STATUS_ORDER[b.status];
       });
   });
@@ -437,6 +439,10 @@ export class RegistrationsComponent implements OnDestroy {
     }
   }
 
+  ngOnInit(): void {
+    this.svc.load();
+  }
+
   ngOnDestroy(): void {
     clearTimeout(this.toastTimer);
   }
@@ -460,10 +466,10 @@ export class RegistrationsComponent implements OnDestroy {
     return STATUS_LABEL[status];
   }
 
-  isSelected(id: string): boolean {
+  isSelected(id: number): boolean {
     return this.selected().includes(id);
   }
-  toggleSelect(id: string): void {
+  toggleSelect(id: number): void {
     this.selected.update((list) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]));
   }
   toggleAll(): void {
@@ -472,11 +478,11 @@ export class RegistrationsComponent implements OnDestroy {
   }
 
   activate(r: Registration): void {
-    this.apply([r], 'active', `${r.student} — inscription validée.`);
+    this.apply([r], 'active', `${r.name} — inscription validée.`);
   }
 
   reopen(r: Registration): void {
-    this.apply([r], 'pending', `${r.student} — remise en attente.`);
+    this.apply([r], 'pending', `${r.name} — remise en attente.`);
   }
 
   bulkActivate(): void {
@@ -490,7 +496,7 @@ export class RegistrationsComponent implements OnDestroy {
     const r = this.pendingCancel();
     if (!r) return;
     this.pendingCancel.set(null);
-    this.apply([r], 'cancelled', `${r.student} — inscription annulée.`);
+    this.apply([r], 'cancelled', `${r.name} — inscription annulée.`);
   }
 
   undoLast(): void {
@@ -515,7 +521,7 @@ export class RegistrationsComponent implements OnDestroy {
   exportCsv(): void {
     const rows = [
       ['Étudiant', 'Email', 'Formation', 'Date', 'Statut'],
-      ...this.displayed().map((r) => [r.student, r.email, r.course, r.date, STATUS_LABEL[r.status]]),
+      ...this.displayed().map((r) => [r.name, r.email, r.service, r.createdAt, STATUS_LABEL[r.status]]),
     ];
     downloadCsv('inscriptions.csv', rows);
     this.notify(`${rows.length - 1} inscription(s) exportée(s).`);

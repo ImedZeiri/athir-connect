@@ -4,6 +4,7 @@ import { ServiceId } from '../../core/models/site.models';
 import { SERVICE_CATALOG } from '../../core/data/service-catalog';
 import { I18nService } from '../../core/services/i18n.service';
 import { WhatsappMessageService } from '../../core/services/whatsapp-message.service';
+import { RegistrationsService } from '../../core/services/registrations.service';
 
 @Component({
   selector: 'app-inquiry-form',
@@ -76,6 +77,10 @@ import { WhatsappMessageService } from '../../core/services/whatsapp-message.ser
       <button class="button button-primary form-submit" type="submit">
         {{ i18n.t('form.submit') }} <span aria-hidden="true">↗</span>
       </button>
+
+      @if (error) {
+        <p class="field-error" role="alert">{{ error }}</p>
+      }
 
       @if (whatsappUrl) {
         <div class="form-confirmation" role="status" aria-live="polite">
@@ -205,14 +210,32 @@ export class InquiryFormComponent {
   request = this.emptyRequest();
   whatsappUrl = '';
 
+  submitted = false;
+  error = '';
+
   constructor(
     readonly i18n: I18nService,
-    private readonly whatsapp: WhatsappMessageService
+    private readonly whatsapp: WhatsappMessageService,
+    private readonly registrations: RegistrationsService,
   ) {}
 
   prepareMessage(form: NgForm): void {
     if (form.invalid) return;
-    this.whatsappUrl = this.whatsapp.buildUrl(this.request, this.registration);
+    this.error = '';
+    this.registrations.submit({
+      name: this.request.name,
+      email: this.request.email,
+      phone: this.request.phone || undefined,
+      service: this.request.service as string,
+      languageLevel: this.request.languageLevel || undefined,
+      message: this.request.message,
+    }).subscribe({
+      next: () => {
+        this.submitted = true;
+        this.whatsappUrl = this.whatsapp.buildUrl(this.request, this.registration);
+      },
+      error: () => { this.error = 'Une erreur est survenue. Veuillez réessayer.'; },
+    });
   }
 
   private emptyRequest(): {

@@ -1,49 +1,72 @@
 import { Injectable, signal, computed, inject } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
 import { AuthService } from './auth.service';
+import { environment } from '../../../environments/environment';
 
 export type RegistrationStatus = 'active' | 'pending' | 'cancelled';
 export type RegistrationFilter = 'all' | RegistrationStatus;
 
 export interface Registration {
-  id: string;
-  studentId: number;
-  student: string;
-  avatar: string;
+  id: number;
+  name: string;
   email: string;
-  course: string;
-  date: string;
+  phone: string;
+  service: string;
+  languageLevel: string;
+  message: string;
   status: RegistrationStatus;
+  createdAt: string;
 }
 
-const SEED: Registration[] = [
-  { id: 'I1', studentId: 1, student: 'Amira Bensalem',  avatar: 'AB', email: 'amira@athir.tn',  course: 'Allemand B1',      date: '14 jan. 2025', status: 'active'    },
-  { id: 'I2', studentId: 2, student: 'Karim Trabelsi',  avatar: 'KT', email: 'karim@athir.tn',  course: 'Prépa. IELTS',     date: '13 jan. 2025', status: 'active'    },
-  { id: 'I3', studentId: 3, student: 'Lina Gharbi',     avatar: 'LG', email: 'lina@gmail.com',  course: 'Allemand B1',      date: '12 jan. 2025', status: 'pending'   },
-  { id: 'I4', studentId: 4, student: 'Omar Jebali',     avatar: 'OJ', email: 'omar@gmail.com',  course: 'Français A2',      date: '11 jan. 2025', status: 'active'    },
-  { id: 'I5', studentId: 5, student: 'Sara Bouaziz',    avatar: 'SB', email: 'sara@gmail.com',  course: 'Visa Étudiant',    date: '10 jan. 2025', status: 'pending'   },
-  { id: 'I6', studentId: 6, student: 'Mehdi Ferchichi', avatar: 'MF', email: 'mehdi@gmail.com', course: 'Admission Master', date: '9 jan. 2025',  status: 'cancelled' },
-  { id: 'I7', studentId: 1, student: 'Ines Khelifi',    avatar: 'IK', email: 'ines@gmail.com',  course: 'Prépa. IELTS',     date: '8 jan. 2025',  status: 'active'    },
-  { id: 'I8', studentId: 2, student: 'Rami Slama',      avatar: 'RS', email: 'rami@gmail.com',  course: 'Allemand A1',      date: '7 jan. 2025',  status: 'active'    },
-];
+export interface SubmitRegistrationDto {
+  name: string;
+  email: string;
+  phone?: string;
+  service: string;
+  languageLevel?: string;
+  message: string;
+}
+
+const API = `${environment.apiUrl}/registrations`;
 
 @Injectable({ providedIn: 'root' })
 export class RegistrationsService {
+  private readonly http = inject(HttpClient);
   private readonly auth = inject(AuthService);
-  private readonly _registrations = signal<Registration[]>(SEED);
 
-  readonly registrations = computed(() => {
-    const user = this.auth.currentUser();
-    if (!user || user.role !== 'student') return this._registrations();
-    return this._registrations().filter(r => r.studentId === user.id);
+  private readonly _registrations = signal<Registration[]>([]);
+  private _loaded = false;
+
+  readonly registrations = this._registrations.asReadonly();
+
+  readonly counts = computed(() => {
+    const list = this._registrations();
+    return {
+      all: list.length,
+      pending: list.filter(r => r.status === 'pending').length,
+      active: list.filter(r => r.status === 'active').length,
+      cancelled: list.filter(r => r.status === 'cancelled').length,
+    };
   });
 
-  add(reg: Omit<Registration, 'id'>): void {
-    const id = 'I' + (Date.now());
-    this._registrations.update(list => [{ id, ...reg }, ...list]);
+  load(): void {
+    if (this._loaded) return;
+    this._loaded = true;
+    this.http.get<Registration[]>(API, {
+      headers: { Authorization: `Bearer ${this.auth.getToken()}` },
+    }).subscribe(list => this._registrations.set(list));
   }
 
-  updateStatus(id: string, status: RegistrationStatus): void {
-    this._registrations.update(list => list.map(r => r.id === id ? { ...r, status } : r));
+  submit(dto: SubmitRegistrationDto) {
+    return this.http.post<Registration>(API, dto);
+  }
+
+  updateStatus(id: number, status: RegistrationStatus): void {
+    this.http.patch<Registration>(`${API}/${id}/status`, { status }, {
+      headers: { Authorization: `Bearer ${this.auth.getToken()}` },
+    }).subscribe(updated =>
+      this._registrations.update(list => list.map(r => r.id === updated.id ? updated : r))
+    );
   }
 
   countByStatus(status: RegistrationFilter): number {

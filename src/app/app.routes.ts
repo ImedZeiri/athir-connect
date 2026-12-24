@@ -76,6 +76,14 @@ export const routes: Routes = [
     data: { titleKey: 'service.immigration.title' },
   },
   {
+    path: 'pre-registration',
+    loadComponent: () =>
+      import('./features/pre-registration/pre-registration-page.component').then(
+        (m) => m.PreRegistrationPageComponent,
+      ),
+    data: { titleKey: 'registration.heading.title' },
+  },
+  {
     path: 'contact',
     loadComponent: () =>
       import('./features/contact/contact-page.component').then(
