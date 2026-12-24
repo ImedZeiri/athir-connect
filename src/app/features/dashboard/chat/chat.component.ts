@@ -131,17 +131,6 @@ const REFRESH_MS = 10_000;
             >
               <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11"/></svg>
             </button>
-            @if (activeConversation.kind === 'direct') {
-              <button
-                class="header-action"
-                type="button"
-                aria-label="Ouvrir les options d’appel vocal"
-                title="Appel vocal"
-                (click)="openCallDialog()"
-              >
-                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6.1 2.8 8.7 6l-1.5 1.8a12 12 0 0 0 5 5l1.8-1.5 3.2 2.6-.8 3a1.5 1.5 0 0 1-1.7 1.1A15.5 15.5 0 0 1 2 5.7a1.5 1.5 0 0 1 1.1-1.7z"/></svg>
-              </button>
-            }
             <button
               class="header-action"
               type="button"
@@ -364,8 +353,8 @@ const REFRESH_MS = 10_000;
                       }
                       <div class="message-meta">
                         <time>{{ message.time }}</time>
-                        @if (message.mine) {
-                          <button class="pin-message" type="button" aria-label="Supprimer le message" title="Supprimer" (click)="deleteMessage(message)">
+                        @if (message.mine || canModerate) {
+                          <button class="pin-message delete-message" type="button" aria-label="Supprimer le message" title="Supprimer" (click)="deleteMessage(message)">
                             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5m-5 0 .5 8.5h6l.5-8.5"/></svg>
                           </button>
                         }
@@ -595,26 +584,6 @@ const REFRESH_MS = 10_000;
         </div>
       }
 
-      @if (callDialogOpen) {
-        <div class="dialog-backdrop call-backdrop" (click)="closeCallDialog()">
-          <section class="call-dialog" role="dialog" aria-modal="true" aria-labelledby="call-dialog-title" (click)="$event.stopPropagation()">
-            <button class="dialog-close call-close" type="button" aria-label="Fermer" (click)="closeCallDialog()">
-              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7"/></svg>
-            </button>
-            <span class="call-avatar">{{ getInitials(activeConversation.title) }}</span>
-            <span class="dialog-kicker">Discussion privée</span>
-            <h2 id="call-dialog-title">Appel vocal</h2>
-            <strong class="call-person-name">{{ activeConversation.title }}</strong>
-            <p class="call-explanation">L’interface d’appel est prête, mais la connexion audio entre deux personnes nécessite un serveur de signalisation WebRTC dans votre application.</p>
-            @if (microphoneStatus) {
-              <p class="microphone-status" role="status">{{ microphoneStatus }}</p>
-            }
-            <button class="create-button mic-test-button" type="button" [disabled]="microphoneBusy" (click)="testMicrophone()">
-              {{ microphoneBusy ? 'Vérification…' : 'Tester mon microphone' }}
-            </button>
-          </section>
-        </div>
-      }
     </section>
   `,
   styles: [`
@@ -639,7 +608,6 @@ const REFRESH_MS = 10_000;
       --z-sticky: 20;
       --z-tooltip: 30;
       --z-dialog: 40;
-      --z-call-dialog: 50;
       --z-launcher: 1300;
       --z-viewer: 2000;
       display: flex;
@@ -1327,7 +1295,7 @@ const REFRESH_MS = 10_000;
       backdrop-filter: blur(6px) saturate(1.1);
       animation: chat-fade .2s ease backwards;
     }
-    .group-dialog, .search-dialog, .call-dialog {
+    .group-dialog, .search-dialog {
       border: 1px solid var(--line);
       border-radius: 16px;
       background: color-mix(in srgb, var(--surface) 94%, transparent);
@@ -1550,29 +1518,6 @@ const REFRESH_MS = 10_000;
     .viewer-download:hover { background: color-mix(in srgb, var(--accent) 88%, #000); }
     .viewer-download:active { transform: scale(.96); }
 
-    /* ── Appel vocal ── */
-    .call-backdrop { z-index: var(--z-call-dialog); }
-    .call-dialog { position: relative; display: flex; width: min(100%, 360px); flex-direction: column; align-items: center; padding: 26px 20px 20px; text-align: center; }
-    .call-close { position: absolute; top: 10px; right: 10px; }
-    .call-avatar {
-      display: grid;
-      width: 56px;
-      height: 56px;
-      place-items: center;
-      margin-bottom: 10px;
-      border-radius: 50%;
-      background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 88%, #fff) 0%, var(--accent) 100%);
-      color: #fff;
-      font-size: 1rem;
-      font-weight: 700;
-      box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 16%, transparent), 0 10px 22px -8px color-mix(in srgb, var(--accent) 65%, transparent);
-    }
-    .call-dialog h2 { margin: 3px 0 1px; font-size: 1.05rem; font-weight: 600; letter-spacing: -.01em; }
-    .call-person-name { color: var(--ink-2); font-size: .76rem; font-weight: 600; }
-    .call-explanation { margin: 10px 0 12px; color: var(--muted); font-size: .72rem; line-height: 1.55; }
-    .microphone-status { width: 100%; box-sizing: border-box; margin: 0 0 10px; padding: 7px 10px; border-radius: 8px; background: var(--tint); color: var(--accent); font-size: .7rem; line-height: 1.45; }
-    .mic-test-button { height: 32px; }
-
     /* ── Replié : seul le launcher flottant reste ── */
     .chat-shell.collapsed { height: 0; overflow: visible; border: 0; border-radius: 0; background: transparent; box-shadow: none; isolation: auto; }
     .chat-shell.collapsed::before { display: none; }
@@ -1684,7 +1629,6 @@ export class ChatComponent implements OnInit, AfterViewChecked, OnDestroy {
   onEscape(): void {
     if (this.searchOpen) { this.closeSearch(); return; }
     if (this.selectedAttachment) this.closeAttachmentPreview();
-    else if (this.callDialogOpen) this.closeCallDialog();
     else if (this.showCreateGroup) this.closeGroupDialog();
   }
 
@@ -1700,6 +1644,7 @@ export class ChatComponent implements OnInit, AfterViewChecked, OnDestroy {
   private saveRecordingOnStop = false;
   private recordingConversationId = '';
   private refreshInterval?: number;
+  private audioContext?: AudioContext;
   private destroyed = false;
   private readonly joinedRooms = new Set<string>();
   private readonly loaded = new Set<string>();
@@ -1715,9 +1660,6 @@ export class ChatComponent implements OnInit, AfterViewChecked, OnDestroy {
   showPeople = false;
   showCreateGroup = false;
   selectedAttachment: ChatAttachment | null = null;
-  callDialogOpen = false;
-  microphoneBusy = false;
-  microphoneStatus = '';
   isRecording = false;
   recordingSeconds = 0;
   voiceError = '';
@@ -1770,6 +1712,29 @@ export class ChatComponent implements OnInit, AfterViewChecked, OnDestroy {
 
   // ── Données de l'API ──
 
+  /** Les navigateurs n'autorisent le son qu'après une action de l'utilisateur. */
+  @HostListener('document:pointerdown')
+  @HostListener('document:keydown')
+  unlockAudio(): void {
+    if (typeof AudioContext === 'undefined') return;
+    this.audioContext ??= new AudioContext();
+    if (this.audioContext.state === 'suspended') void this.audioContext.resume();
+  }
+
+  private playBeep(): void {
+    const context = this.audioContext;
+    if (context?.state !== 'running') return;
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    const now = context.currentTime;
+    oscillator.frequency.value = 880;
+    gain.gain.setValueAtTime(0.15, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    oscillator.connect(gain).connect(context.destination);
+    oscillator.start(now);
+    oscillator.stop(now + 0.2);
+  }
+
   private readonly usersView = computed<ChatUser[]>(() =>
     this.api.onlineUsers().map(u => ({ id: u.id, name: u.name, initials: this.getInitials(u.name), online: u.online })));
 
@@ -1803,6 +1768,10 @@ export class ChatComponent implements OnInit, AfterViewChecked, OnDestroy {
   get onlineNow(): ChatUser[] { return this.usersView().filter(u => u.online); }
   get groupCandidates(): GroupCandidate[] { return this.candidatesView(); }
   get conversations(): Conversation[] { return this.conversationsView(); }
+  /** Mêmes rôles que côté serveur. */
+  get canModerate(): boolean {
+    return ['manager', 'super_admin'].includes(this.auth.currentUser()?.role ?? '');
+  }
   get hasOlder(): boolean { return !!this.older()[this.activeConversation.id]; }
 
   constructor() {
@@ -1828,7 +1797,10 @@ export class ChatComponent implements OnInit, AfterViewChecked, OnDestroy {
       for (const id of this.joinedRooms) this.api.joinRoom(id);
       this.refresh();
     });
-    this.api.onMessage(msg => this.upsert(msg.conversationId, [this.toMessage(msg)]));
+    this.api.onMessage(msg => {
+      if (!this.sentAt.has(msg.id) && msg.authorId !== this.myId) this.playBeep();
+      this.upsert(msg.conversationId, [this.toMessage(msg)]);
+    });
     this.api.onDelete(id => this.removeMessage(id));
     this.api.loadUsers();
     this.api.loadConversations();
@@ -1849,6 +1821,10 @@ export class ChatComponent implements OnInit, AfterViewChecked, OnDestroy {
       this.loaded.add(conversationId);
       if (before || firstLoad) {
         this.older.update(o => ({ ...o, [conversationId]: list.length === PAGE_SIZE }));
+      }
+      // bip aussi pour un message manqué par le temps réel
+      if (!before && !firstLoad && list.some(m => !this.sentAt.has(m.id) && m.authorId !== this.myId)) {
+        this.playBeep();
       }
       // retire les messages supprimés côté serveur dans la plage reçue
       if (!before && list.length) {
@@ -1938,6 +1914,7 @@ export class ChatComponent implements OnInit, AfterViewChecked, OnDestroy {
   }
 
   async deleteMessage(message: Message): Promise<void> {
+    if (!window.confirm('Supprimer ce message pour tout le monde ?')) return;
     this.errorMessage = '';
     try {
       await firstValueFrom(this.api.deleteMessage(message.id));
@@ -2013,6 +1990,7 @@ export class ChatComponent implements OnInit, AfterViewChecked, OnDestroy {
     this.destroyed = true;
     window.clearInterval(this.refreshInterval);
     this.api.disconnect();
+    void this.audioContext?.close();
     this.clearRecordingInterval();
     this.saveRecordingOnStop = false;
     if (this.mediaRecorder?.state === 'recording') this.mediaRecorder.stop();
@@ -2045,33 +2023,6 @@ export class ChatComponent implements OnInit, AfterViewChecked, OnDestroy {
     this.api.conversations.update(list =>
       list.some(c => c.id === conversation.id) ? list : [conversation, ...list]);
     this.selectConversation(conversation.id);
-  }
-
-  openCallDialog(): void {
-    this.microphoneStatus = '';
-    this.callDialogOpen = true;
-  }
-
-  closeCallDialog(): void {
-    this.callDialogOpen = false;
-  }
-
-  async testMicrophone(): Promise<void> {
-    this.microphoneBusy = true;
-    this.microphoneStatus = '';
-    try {
-      if (!navigator.mediaDevices?.getUserMedia) {
-        this.microphoneStatus = 'Ce navigateur ne permet pas de tester le microphone.';
-        return;
-      }
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      stream.getTracks().forEach((track) => track.stop());
-      this.microphoneStatus = 'Microphone autorisé. L’appel avec un autre utilisateur attend la connexion WebRTC.';
-    } catch {
-      this.microphoneStatus = 'Accès au microphone refusé. Autorisez-le dans les réglages du navigateur.';
-    } finally {
-      this.microphoneBusy = false;
-    }
   }
 
   openGroupDialog(): void {
