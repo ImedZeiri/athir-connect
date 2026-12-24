@@ -25,7 +25,7 @@
       </a>
     </div>
 
-    @if (!isLoggedIn) {
+    @if (!user && !isLoggedIn) {
       <p class="header-eyebrow">
         <span class="eyebrow-rule" aria-hidden="true"></span>
         {{ copy['header.eyebrow'] || t('header.eyebrow') }}

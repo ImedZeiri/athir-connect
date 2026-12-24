@@ -1489,6 +1489,7 @@ $bp-phone: 560px;
   }
 
   .join-dropdown {
+    z-index: 40;
     max-block-size: calc(100dvh - 36px);
   }
 

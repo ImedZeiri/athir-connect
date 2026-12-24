@@ -750,7 +750,6 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
   @HostListener('window:focus')
   @HostListener('document:visibilitychange')
   refreshIfVisible(): void {
-    // focus et visibilité arrivent souvent ensemble : un seul appel
     if (document.visibilityState === 'visible' && this.isLoggedIn && Date.now() - this.lastRefresh > 5000)
       this.syncAccount();
   }
@@ -1117,7 +1116,10 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   openJoinModal(): void {
-    this.closeMenu();
+    // Sur mobile, la modale est rendue à l'intérieur du <nav>.
+    // Ne pas fermer le menu burger ici : cela détruirait aussi la modale.
+    this.userMenuOpen = false;
+    this.closeLanguageMenu();
     this.closeCreateMenu();
     this.joinModalOpen = true;
     this.joinMeetingId = '';
@@ -1194,7 +1196,9 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
   // ---------- Menu déroulant "Créer une réunion" (manager) ----------
 
   openCreateMenu(): void {
-    this.closeMenu();
+    // Garder le <nav> monté sur mobile pour que le panneau fixe reste visible.
+    this.userMenuOpen = false;
+    this.closeLanguageMenu();
     this.closeJoinModal();
     this.createMenuOpen = true;
     this.copiedField = null;

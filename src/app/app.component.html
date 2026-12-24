@@ -29,4 +29,6 @@
   }
 </div>
   <app-site-footer [copy]="footerCopy" [language]="i18n.language()" />
-<app-whatsapp-fab />
+@if (!auth.isLoggedIn()) {
+  <app-whatsapp-fab />
+}
