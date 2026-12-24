@@ -1,4 +1,5 @@
 import {
+  afterNextRender,
   Component,
   ChangeDetectorRef,
   effect,
@@ -650,6 +651,9 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   private readonly zone = inject(NgZone);
 
+  /** Faux pendant le rendu serveur et l'hydratation : la session n'y est pas fiable. */
+  private readonly clientReady = signal(false);
+
   menuOpen = false;
   userMenuOpen = false;
   languageMenuOpen = false;
@@ -695,6 +699,9 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
   private joinFocusTimer?: ReturnType<typeof setTimeout>;
 
   constructor() {
+    // ne s'exécute que dans le navigateur, après le premier rendu
+    afterNextRender(() => this.clientReady.set(true));
+
     effect(() => {
       if (this.meetingModal.open()) {
         this.meetingModal.consume();
@@ -783,6 +790,9 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   get links(): HeaderLink[] {
+    // le serveur ignore si l'utilisateur est connecté : aucun lien pour l'instant
+    if (!this.clientReady()) return [];
+
     const role = this.role;
 
     // Ne jamais afficher les liens publics (dont Contact) pendant le
