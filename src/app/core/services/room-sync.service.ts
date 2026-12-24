@@ -71,7 +71,7 @@ export class RoomSyncService {
     const token = this.auth.getToken();
     this.localState = { cameraOn, micOn };
 
-    this.socket = io('http://localhost:3000/room', {
+    this.socket = io('https://athir-api.vercel.app/room', {
       auth: { token },
       transports: ['websocket'],
     });

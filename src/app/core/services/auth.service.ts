@@ -18,7 +18,7 @@ export interface LoginResponse {
   user: AuthUser;
 }
 
-const API         = 'http://localhost:3000/api';
+const API         = 'https://athir-api.vercel.app/api';
 const STORAGE_KEY = 'athir_user';
 const TOKEN_KEY   = 'athir_token';
 

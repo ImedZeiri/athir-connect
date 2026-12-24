@@ -69,7 +69,7 @@ export type JoinResult =
   | { ok: true; meeting: Meeting }
   | { ok: false; error: 'not_found' | 'wrong_password' | 'ended' };
 
-const API = 'http://localhost:3000/api';
+const API = 'https://athir-api.vercel.app/api';
 
 @Injectable({ providedIn: 'root' })
 export class MeetingsService {

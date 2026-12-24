@@ -18,7 +18,7 @@ export interface MeetingAttachment {
 
 export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 
-const API = 'http://localhost:3000/api';
+const API = 'https://athir-api.vercel.app/api';
 
 @Injectable({ providedIn: 'root' })
 export class MeetingAttachmentsService {

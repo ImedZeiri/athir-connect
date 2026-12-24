@@ -14,7 +14,7 @@ export interface Recording {
   meetingId?: string;
 }
 
-const API = 'http://localhost:3000/api';
+const API = 'https://athir-api.vercel.app/api';
 
 @Injectable({ providedIn: 'root' })
 export class RecordingsService {
