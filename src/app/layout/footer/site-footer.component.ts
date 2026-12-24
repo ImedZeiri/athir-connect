@@ -79,6 +79,8 @@ export class SiteFooterComponent implements OnInit, OnChanges, OnDestroy {
   mapUrl!: SafeResourceUrl;
 
   private lastFocused: HTMLElement | null = null;
+  private smallMapUrlValue = '';
+  private mapUrlValue = '';
 
   get direction(): 'rtl' | 'ltr' {
     return this.language === 'ar' ? 'rtl' : 'ltr';
@@ -123,6 +125,8 @@ export class SiteFooterComponent implements OnInit, OnChanges, OnDestroy {
     if (!el.open) {
       el.showModal();
     }
+    // Ne prépare/actualise la grande carte qu'à son ouverture.
+    this.updateMaps();
     this.traceFromMyLocation();
     // le focus reste sur le <dialog> : la touche Échap continue de le fermer
     setTimeout(() => el.focus());
@@ -237,20 +241,36 @@ export class SiteFooterComponent implements OnInit, OnChanges, OnDestroy {
     delete this.document.body.dataset['scrollY'];
   }
 
+  /**
+   * Ne réassigne les sources des iframes que si leur URL change.
+   * Cela évite les rechargements inutiles de Google Maps.
+   */
   private updateMaps(): void {
     const hl = encodeURIComponent(this.language || 'fr');
+    const destination = encodeURIComponent(this.destination);
 
-    this.smallMapUrl = this.sanitizer.bypassSecurityTrustResourceUrl(
-      `https://maps.google.com/maps?q=${this.destination}&z=15&hl=${hl}&output=embed`
-    );
+    const smallUrl =
+      `https://www.google.com/maps?q=${destination}&z=15&hl=${hl}&output=embed`;
+
+    if (smallUrl !== this.smallMapUrlValue) {
+      this.smallMapUrlValue = smallUrl;
+      this.smallMapUrl =
+        this.sanitizer.bypassSecurityTrustResourceUrl(smallUrl);
+    }
 
     let url: string;
     if (this.origin) {
       const flag = this.travelOptions.find((o) => o.mode === this.travelMode)?.flag ?? 'd';
-      url = `https://maps.google.com/maps?saddr=${encodeURIComponent(this.origin)}&daddr=${this.destination}&dirflg=${flag}&hl=${hl}&output=embed`;
+      url =
+        `https://www.google.com/maps?saddr=${encodeURIComponent(this.origin)}` +
+        `&daddr=${destination}&dirflg=${flag}&hl=${hl}&output=embed`;
     } else {
-      url = `https://maps.google.com/maps?q=${this.destination}&z=16&hl=${hl}&output=embed`;
+      url = `https://www.google.com/maps?q=${destination}&z=16&hl=${hl}&output=embed`;
     }
-    this.mapUrl = this.sanitizer.bypassSecurityTrustResourceUrl(url);
+
+    if (url !== this.mapUrlValue) {
+      this.mapUrlValue = url;
+      this.mapUrl = this.sanitizer.bypassSecurityTrustResourceUrl(url);
+    }
   }
 }

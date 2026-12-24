@@ -69,6 +69,7 @@
                   [src]="smallMapUrl"
                   title="Google Maps - ATHIR CONNECT"
                   loading="lazy"
+                  referrerpolicy="no-referrer-when-downgrade"
                   tabindex="-1"
                   aria-hidden="true"></iframe>
           <button type="button" class="mini-map-open" (click)="openMap()"
@@ -118,6 +119,7 @@
     @if (mapOpen) {
       <iframe [src]="mapUrl"
               title="Google Maps - ATHIR CONNECT"
+              loading="lazy"
               allowfullscreen
               referrerpolicy="no-referrer-when-downgrade"></iframe>
       @if (status) {
