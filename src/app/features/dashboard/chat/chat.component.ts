@@ -2,21 +2,27 @@ import {
   AfterViewChecked,
   Component,
   computed,
+  effect,
   ElementRef,
   HostBinding,
   HostListener,
   inject,
   Input,
   OnDestroy,
+  OnInit,
   signal,
   ViewChild
 } from '@angular/core';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { FormsModule } from '@angular/forms';
+import { firstValueFrom } from 'rxjs';
 import { AuthService } from '../../../core/services/auth.service';
+import { ChatApiService, ChatConversation, ChatMsg, OnlineUser } from '../../../core/services/chat-api.service';
 
 interface ChatAttachment {
   id: number;
+  /** fichier local, avant envoi */
+  file?: File;
   name: string;
   size: number;
   type: string;
@@ -24,10 +30,13 @@ interface ChatAttachment {
   safeUrl: SafeResourceUrl;
   durationSeconds?: number;
   previewText?: string;
+  /** messageId API pour récupérer l'URL signée S3 */
+  apiMessageId?: string;
 }
 
 interface Message {
-  id: number;
+  /** uuid de l'API */
+  id: string;
   author: string;
   avatar: string;
   text: string;
@@ -37,7 +46,7 @@ interface Message {
 }
 
 interface ChatUser {
-  id: string;
+  id: number;
   name: string;
   initials: string;
   online: boolean;
@@ -53,10 +62,16 @@ interface Conversation {
   id: string;
   title: string;
   kind: ConversationKind;
-  participants: string[];
+  /** l'autre membre en premier (discussion directe) */
+  participants: number[];
   messages: Message[];
-  pinnedMessageId?: number;
+  pinnedMessageId?: string;
 }
+
+/** Vercel refuse les requêtes de plus de 4,5 Mo. */
+const MAX_FILE_SIZE = 4 * 1024 * 1024;
+const PAGE_SIZE = 50;
+const REFRESH_MS = 10_000;
 
 @Component({
   selector: 'app-chat',
@@ -75,7 +90,7 @@ interface Conversation {
               <span class="chat-subtitle">
                 @if (activeConversation.kind === 'channel') {
                   <span class="online-dot" aria-hidden="true"></span>
-                  {{ onlineUsers.length }} membres en ligne
+                  {{ onlineNow.length }} membres en ligne
                 } @else if (activeConversation.kind === 'direct') {
                   <span class="online-dot" aria-hidden="true"></span>
                   Discussion privée
@@ -105,7 +120,7 @@ interface Conversation {
               (click)="showPeople = !showPeople"
             >
               <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M13.7 17v-1.2a3 3 0 0 0-3-3H5a3 3 0 0 0-3 3V17m6-7a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm5-5.8a3 3 0 0 1 0 5.8m1 2.8a3 3 0 0 1 3 3V17"/></svg>
-              <span class="online-count">{{ onlineUsers.length }}</span>
+              <span class="online-count">{{ onlineNow.length }}</span>
             </button>
             <button
               class="header-action"
@@ -171,7 +186,7 @@ interface Conversation {
               <path d="M8.5 8h7m-7 3h4.5"/>
             </svg>
           </span>
-          <span class="collapsed-count" [attr.aria-label]="onlineUsers.length + ' membres en ligne'">{{ onlineUsers.length }}</span>
+          <span class="collapsed-count" [attr.aria-label]="onlineNow.length + ' membres en ligne'">{{ onlineNow.length }}</span>
           <span class="collapsed-tooltip" aria-hidden="true">Ouvrir le chat</span>
         </button>
       }
@@ -209,8 +224,8 @@ interface Conversation {
                 }
               </div>
               <div class="sidebar-section sidebar-online">
-                <span class="sidebar-section-title">En ligne <span>{{ onlineUsers.length }}</span></span>
-                @for (user of onlineUsers; track user.id) {
+                <span class="sidebar-section-title">En ligne <span>{{ onlineNow.length }}</span></span>
+                @for (user of onlineNow; track user.id) {
                   <button class="sidebar-person" type="button" (click)="openDirectChat(user)">
                     <span class="sidebar-avatar">{{ user.initials }}<i></i></span>
                     <span class="sidebar-person-name">{{ user.name }}</span>
@@ -225,7 +240,7 @@ interface Conversation {
               <div class="panel-heading">
                 <div>
                   <h2>Membres</h2>
-                  <p>{{ onlineUsers.length }} personnes en ligne</p>
+                  <p>{{ onlineNow.length }} personnes en ligne</p>
                 </div>
                 <button class="text-button" type="button" (click)="showPeople = false">Fermer</button>
               </div>
@@ -234,7 +249,7 @@ interface Conversation {
                   <div class="person-row">
                     <span class="person-avatar">
                       {{ user.initials }}
-                      <i [class.is-online]="user.online" aria-label="En ligne"></i>
+                      <i [class.is-online]="user.online" [attr.aria-label]="user.online ? 'En ligne' : 'Hors ligne'"></i>
                     </span>
                     <span class="person-name">
                       <strong>{{ user.name }}</strong>
@@ -286,6 +301,9 @@ interface Conversation {
             }
 
             <div class="messages" #msgList aria-live="polite" aria-relevant="additions">
+              @if (hasOlder) {
+                <button class="text-button load-older" type="button" (click)="loadOlder()">Messages précédents</button>
+              }
               @for (message of activeConversation.messages; track message.id) {
                 <article
                   class="message-row"
@@ -307,7 +325,11 @@ interface Conversation {
                       @if (message.attachments?.length) {
                         <div class="attachment-list">
                           @for (attachment of message.attachments; track attachment.id) {
-                            @if (isImage(attachment)) {
+                            @if (!attachment.url) {
+                              <button class="attachment-card" type="button" (click)="openAttachment(attachment)">
+                                <span class="attachment-info"><strong>{{ attachment.name }}</strong><small>Chargement…</small></span>
+                              </button>
+                            } @else if (isImage(attachment)) {
                               <button class="image-attachment-preview" type="button" (click)="openAttachment(attachment)" [attr.aria-label]="'Agrandir ' + attachment.name">
                                 <img [src]="attachment.url" [alt]="attachment.name" loading="lazy" />
                                 <span>Cliquer pour agrandir</span>
@@ -342,6 +364,11 @@ interface Conversation {
                       }
                       <div class="message-meta">
                         <time>{{ message.time }}</time>
+                        @if (message.mine) {
+                          <button class="pin-message" type="button" aria-label="Supprimer le message" title="Supprimer" (click)="deleteMessage(message)">
+                            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5m-5 0 .5 8.5h6l.5-8.5"/></svg>
+                          </button>
+                        }
                         <button
                           class="pin-message"
                           type="button"
@@ -377,6 +404,9 @@ interface Conversation {
                     </span>
                   }
                 </div>
+              }
+              @if (errorMessage) {
+                <p class="voice-error" role="alert">{{ errorMessage }}</p>
               }
               @if (voiceError) {
                 <p class="voice-error" role="alert">{{ voiceError }}</p>
@@ -414,7 +444,7 @@ interface Conversation {
                   <button class="voice-button" type="button" aria-label="Enregistrer un message vocal" title="Message vocal" (click)="startVoiceRecording()">
                     <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7.2" y="2.8" width="5.6" height="9.4" rx="2.8"/><path d="M4.8 9.6a5.2 5.2 0 0 0 10.4 0M10 14.8v2.4m-2.6 0h5.2"/></svg>
                   </button>
-                  <button class="send-button" type="submit" [disabled]="!draft.trim() && !pendingAttachments.length" aria-label="Envoyer le message">
+                  <button class="send-button" type="submit" [disabled]="sending || !activeConversation.id || (!draft.trim() && !pendingAttachments.length)" aria-label="Envoyer le message">
                     <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 10 16.5 3.5l-4.2 13-2.5-5.4L3.5 10Zm6.3 1.1 6.7-7.6"/></svg>
                   </button>
                 }
@@ -1111,6 +1141,8 @@ interface Conversation {
     .mine .voice-attachment-heading small { color: rgb(255 255 255 / 74%); }
     .voice-attachment audio { display: block; width: 100%; height: 32px; }
 
+    .load-older { align-self: center; flex: 0 0 auto; }
+
     /* ── État vide ── */
     .empty-state {
       display: flex;
@@ -1636,7 +1668,7 @@ interface Conversation {
     }
   `]
 })
-export class ChatComponent implements AfterViewChecked, OnDestroy {
+export class ChatComponent implements OnInit, AfterViewChecked, OnDestroy {
   @Input() expanded = true;
   @Input() wide = false;
   @Input() onToggle: () => void = () => {};
@@ -1657,6 +1689,7 @@ export class ChatComponent implements AfterViewChecked, OnDestroy {
   }
 
   private readonly auth = inject(AuthService);
+  private readonly api = inject(ChatApiService);
   private readonly sanitizer = inject(DomSanitizer);
   private idCounter = 100;
   private prevMessageKey = '';
@@ -1665,10 +1698,20 @@ export class ChatComponent implements AfterViewChecked, OnDestroy {
   private recordingInterval?: number;
   private recordingChunks: Blob[] = [];
   private saveRecordingOnStop = false;
-  private recordingConversationId = 'general';
+  private recordingConversationId = '';
+  private refreshInterval?: number;
+  private destroyed = false;
+  private readonly joinedRooms = new Set<string>();
+  private readonly loaded = new Set<string>();
+  private readonly attachmentCache = new Map<string, ChatAttachment>();
+  /** historique par conversation */
+  private readonly messages = signal<Record<string, Message[]>>({});
+  private readonly older = signal<Record<string, boolean>>({});
 
   draft = '';
-  activeConversationId = 'general';
+  activeConversationId = '';
+  sending = false;
+  errorMessage = '';
   showPeople = false;
   showCreateGroup = false;
   selectedAttachment: ChatAttachment | null = null;
@@ -1688,11 +1731,11 @@ export class ChatComponent implements AfterViewChecked, OnDestroy {
   readonly searchResults = computed(() => {
     const q = this.searchQuery().trim().toLowerCase();
     if (!q) return [];
-    type R = { kind: 'person' | 'group' | 'message'; label: string; sub: string; conversationId: string; messageId?: number };
+    type R = { kind: 'person' | 'group' | 'message'; label: string; sub: string; conversationId: string; messageId?: string };
     const results: R[] = [];
     for (const user of this.onlineUsers) {
       if (user.name.toLowerCase().includes(q))
-        results.push({ kind: 'person', label: user.name, sub: 'En ligne', conversationId: `direct-${user.id}` });
+        results.push({ kind: 'person', label: user.name, sub: user.online ? 'En ligne' : 'Hors ligne', conversationId: String(user.id) });
     }
     for (const conv of this.conversations) {
       if (conv.title.toLowerCase().includes(q))
@@ -1710,14 +1753,12 @@ export class ChatComponent implements AfterViewChecked, OnDestroy {
   openSearch(): void { this.searchOpen = true; this.searchQuery.set(''); }
   closeSearch(): void { this.searchOpen = false; this.searchQuery.set(''); }
 
-  selectSearchResult(result: { kind: 'person' | 'group' | 'message'; conversationId: string; messageId?: number }): void {
+  selectSearchResult(result: { kind: 'person' | 'group' | 'message'; conversationId: string; messageId?: string }): void {
     if (result.kind === 'person') {
-      const userId = result.conversationId.replace('direct-', '');
-      const user = this.onlineUsers.find(u => u.id === userId);
-      if (user) this.openDirectChat(user);
+      const user = this.onlineUsers.find(u => u.id === Number(result.conversationId));
+      if (user) void this.openDirectChat(user);
     } else {
-      const existing = this.conversations.find(c => c.id === result.conversationId);
-      if (existing) { this.activeConversationId = result.conversationId; this.showPeople = false; }
+      this.selectConversation(result.conversationId);
     }
     this.closeSearch();
     if (result.messageId) {
@@ -1727,41 +1768,189 @@ export class ChatComponent implements AfterViewChecked, OnDestroy {
     }
   }
 
-  readonly onlineUsers: ChatUser[] = [
-    { id: 'sonia', name: 'Sonia Mansouri', initials: 'SM', online: true },
-    { id: 'amira', name: 'Amira Bensalem', initials: 'AB', online: true },
-    { id: 'karim', name: 'Karim Trabelsi', initials: 'KT', online: true },
-    { id: 'yassine', name: 'Yassine Hamdi', initials: 'YH', online: true },
-    { id: 'ines', name: 'Inès Gharbi', initials: 'IG', online: true }
-  ];
+  // ── Données de l'API ──
 
-  readonly groupCandidates: GroupCandidate[] = this.onlineUsers.map((user) => ({
-    ...user,
-    selected: false
-  }));
+  private readonly usersView = computed<ChatUser[]>(() =>
+    this.api.onlineUsers().map(u => ({ id: u.id, name: u.name, initials: this.getInitials(u.name), online: u.online })));
 
-  readonly conversations: Conversation[] = [
-    {
-      id: 'general',
-      title: 'Canal général',
-      kind: 'channel',
-      participants: this.onlineUsers.map((user) => user.id),
-      messages: [
-        { id: 1, author: 'Sonia Mansouri', avatar: 'SM', text: 'Bonjour à tous ! Le cours de demain commence à 10h00.', time: '09:12', mine: false },
-        { id: 2, author: 'Amira Bensalem', avatar: 'AB', text: 'Merci pour le rappel ! Est-ce qu’on aura le support de cours avant ?', time: '09:15', mine: false },
-        { id: 3, author: 'Sonia Mansouri', avatar: 'SM', text: 'Oui, je l’envoie ce soir dans la section Documents.', time: '09:17', mine: false },
-        { id: 4, author: 'Karim Trabelsi', avatar: 'KT', text: 'Super, merci beaucoup !', time: '09:20', mine: false },
-        { id: 5, author: 'Yassine Hamdi', avatar: 'YH', text: 'Rappel : la session IELTS de jeudi est décalée à 15h00.', time: '10:05', mine: false },
-        { id: 6, author: 'Moi', avatar: this.auth.currentUser()?.avatar ?? 'ME', text: 'Noté, merci Yassine !', time: '10:08', mine: true },
-        { id: 7, author: 'Sonia Mansouri', avatar: 'SM', text: 'N’oubliez pas de préparer les exercices pages 34–36 pour demain.', time: '11:30', mine: false },
-        { id: 8, author: 'Moi', avatar: this.auth.currentUser()?.avatar ?? 'ME', text: 'D’accord, je les ferai ce soir.', time: '11:45', mine: true }
-      ]
+  private readonly candidatesView = computed<GroupCandidate[]>(() =>
+    this.usersView().map(u => ({ ...u, selected: false })));
+
+  private readonly conversationsView = computed<Conversation[]>(() => {
+    const me = this.myId;
+    const history = this.messages();
+    return this.api.conversations()
+      .map(c => {
+        const others = c.participants.filter(p => p.id !== me);
+        return {
+          id: c.id,
+          kind: c.kind,
+          // le titre diffusé par WebSocket est celui vu par le créateur : on le recalcule
+          title: c.kind === 'direct' ? others[0]?.name ?? 'Utilisateur inconnu' : c.title ?? 'Sans titre',
+          participants: [...others, ...c.participants.filter(p => p.id === me)].map(p => p.id),
+          messages: history[c.id] ?? [],
+          pinnedMessageId: c.pinnedMessageId ?? undefined
+        };
+      })
+      .sort((a, b) => Number(b.kind === 'channel') - Number(a.kind === 'channel'));
+  });
+
+  private get myId(): number {
+    return Number(this.auth.currentUser()?.id);
+  }
+
+  get onlineUsers(): ChatUser[] { return this.usersView(); }
+  get onlineNow(): ChatUser[] { return this.usersView().filter(u => u.online); }
+  get groupCandidates(): GroupCandidate[] { return this.candidatesView(); }
+  get conversations(): Conversation[] { return this.conversationsView(); }
+  get hasOlder(): boolean { return !!this.older()[this.activeConversation.id]; }
+
+  constructor() {
+    // à chaque changement de la liste : rejoindre les rooms et choisir une conversation
+    effect(() => {
+      const list = this.conversationsView();
+      for (const conversation of list) {
+        if (this.joinedRooms.has(conversation.id)) continue;
+        this.joinedRooms.add(conversation.id);
+        this.api.joinRoom(conversation.id);
+      }
+      if (!this.activeConversationId && list.length) {
+        const first = list[0]!.id;
+        queueMicrotask(() => this.selectConversation(first));
+      }
+    });
+  }
+
+  ngOnInit(): void {
+    this.api.connect();
+    this.api.onConnect(() => {
+      // après une (re)connexion, le serveur a oublié les rooms
+      for (const id of this.joinedRooms) this.api.joinRoom(id);
+      this.refresh();
+    });
+    this.api.onMessage(msg => this.upsert(msg.conversationId, [this.toMessage(msg)]));
+    this.api.onDelete(id => this.removeMessage(id));
+    this.api.loadUsers();
+    this.api.loadConversations();
+    // filet de sécurité si le temps réel manque un événement
+    this.refreshInterval = window.setInterval(() => this.refresh(), REFRESH_MS);
+  }
+
+  private refresh(): void {
+    this.api.loadConversations();
+    if (this.activeConversationId) void this.loadMessages(this.activeConversationId);
+  }
+
+  private async loadMessages(conversationId: string, before?: string): Promise<void> {
+    try {
+      const list = await firstValueFrom(this.api.getMessages(conversationId, PAGE_SIZE, before));
+      if (this.destroyed) return;
+      const firstLoad = !this.loaded.has(conversationId);
+      this.loaded.add(conversationId);
+      if (before || firstLoad) {
+        this.older.update(o => ({ ...o, [conversationId]: list.length === PAGE_SIZE }));
+      }
+      // retire les messages supprimés côté serveur dans la plage reçue
+      if (!before && list.length) {
+        const ids = new Set(list.map(m => m.id));
+        const from = Date.parse(list[0]!.createdAt);
+        const to = Date.parse(list[list.length - 1]!.createdAt);
+        this.messages.update(all => ({
+          ...all,
+          [conversationId]: (all[conversationId] ?? []).filter(m => {
+            const at = this.sentAt.get(m.id)!;
+            return at < from || at > to || ids.has(m.id);
+          })
+        }));
+      }
+      this.upsert(conversationId, list.map(m => this.toMessage(m)));
+    } catch {
+      this.errorMessage = 'Impossible de charger les messages.';
     }
-  ];
+  }
+
+  loadOlder(): void {
+    const oldest = this.activeConversation.messages[0];
+    if (oldest) void this.loadMessages(this.activeConversation.id, oldest.id);
+  }
+
+  private readonly sentAt = new Map<string, number>();
+
+  private toMessage(msg: ChatMsg): Message {
+    this.sentAt.set(msg.id, Date.parse(msg.createdAt));
+    const mine = msg.authorId === this.myId;
+    return {
+      id: msg.id,
+      author: mine ? 'Moi' : msg.authorName,
+      avatar: msg.authorAvatar && msg.authorAvatar.length <= 3 ? msg.authorAvatar : this.getInitials(msg.authorName),
+      text: msg.text,
+      time: new Date(msg.createdAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
+      mine,
+      attachments: msg.hasFile ? [this.toAttachment(msg)] : []
+    };
+  }
+
+  private toAttachment(msg: ChatMsg): ChatAttachment {
+    let attachment = this.attachmentCache.get(msg.id);
+    if (!attachment) {
+      const name = msg.fileName ?? 'fichier';
+      attachment = {
+        id: this.nextId(),
+        name,
+        size: msg.fileSize,
+        type: msg.fileMime ?? this.inferMimeType(name),
+        url: '',
+        safeUrl: this.sanitizer.bypassSecurityTrustResourceUrl('about:blank'),
+        apiMessageId: msg.id
+      };
+      this.attachmentCache.set(msg.id, attachment);
+      void this.resolveUrl(attachment);
+    }
+    return attachment;
+  }
+
+  /** Récupère l'URL signée S3 (elle expire : on la redemande à l'ouverture). */
+  private async resolveUrl(attachment: ChatAttachment): Promise<void> {
+    if (!attachment.apiMessageId) return;
+    try {
+      const { url } = await firstValueFrom(this.api.getFileUrl(attachment.apiMessageId));
+      attachment.url = url;
+      attachment.safeUrl = this.sanitizer.bypassSecurityTrustResourceUrl(url);
+      // nouvelle référence pour redessiner la vue
+      this.messages.update(all => ({ ...all }));
+    } catch {
+      this.errorMessage = `Impossible d’ouvrir « ${attachment.name} ».`;
+    }
+  }
+
+  private upsert(conversationId: string, incoming: Message[]): void {
+    this.messages.update(all => {
+      const byId = new Map((all[conversationId] ?? []).map(m => [m.id, m]));
+      for (const message of incoming) byId.set(message.id, message);
+      const sorted = [...byId.values()].sort((a, b) => this.sentAt.get(a.id)! - this.sentAt.get(b.id)!);
+      return { ...all, [conversationId]: sorted };
+    });
+  }
+
+  private removeMessage(messageId: string): void {
+    this.messages.update(all => Object.fromEntries(
+      Object.entries(all).map(([id, list]) => [id, list.filter(m => m.id !== messageId)])));
+  }
+
+  async deleteMessage(message: Message): Promise<void> {
+    this.errorMessage = '';
+    try {
+      await firstValueFrom(this.api.deleteMessage(message.id));
+      this.removeMessage(message.id);
+    } catch {
+      this.errorMessage = 'Le message n’a pas pu être supprimé.';
+    }
+  }
 
   get activeConversation(): Conversation {
     return this.conversations.find((conversation) => conversation.id === this.activeConversationId)
-      ?? this.conversations[0]!;
+      ?? this.conversations[0]
+      ?? { id: '', title: 'Messagerie', kind: 'channel', participants: [], messages: [] };
   }
 
   get pinnedMessage(): Message | undefined {
@@ -1791,7 +1980,7 @@ export class ChatComponent implements AfterViewChecked, OnDestroy {
     return attachment.type.startsWith('text/') || ['txt', 'md', 'csv', 'json', 'xml', 'log'].includes(extension);
   }
 
-  isUserOnline(id: string | undefined): boolean {
+  isUserOnline(id: number | undefined): boolean {
     return this.onlineUsers.some((user) => user.id === id && user.online);
   }
 
@@ -1810,7 +1999,7 @@ export class ChatComponent implements AfterViewChecked, OnDestroy {
   }
 
   ngAfterViewChecked(): void {
-    const key = `${this.activeConversationId}:${this.activeConversation.messages.length}:${this.showPeople}`;
+    const key = `${this.activeConversationId}:${this.activeConversation.messages.at(-1)?.id}:${this.showPeople}`;
     if (key !== this.prevMessageKey) {
       this.prevMessageKey = key;
       if (!this.showPeople) {
@@ -1821,6 +2010,9 @@ export class ChatComponent implements AfterViewChecked, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.destroyed = true;
+    window.clearInterval(this.refreshInterval);
+    this.api.disconnect();
     this.clearRecordingInterval();
     this.saveRecordingOnStop = false;
     if (this.mediaRecorder?.state === 'recording') this.mediaRecorder.stop();
@@ -1829,35 +2021,30 @@ export class ChatComponent implements AfterViewChecked, OnDestroy {
     for (const attachment of this.pendingAttachments) {
       URL.revokeObjectURL(attachment.url);
     }
-    for (const conversation of this.conversations) {
-      for (const message of conversation.messages) {
-        for (const attachment of message.attachments ?? []) {
-          URL.revokeObjectURL(attachment.url);
-        }
-      }
-    }
   }
 
   selectConversation(id: string): void {
     this.activeConversationId = id;
     this.showPeople = false;
+    this.errorMessage = '';
+    void this.loadMessages(id);
   }
 
-  openDirectChat(user: ChatUser): void {
-    const id = `direct-${user.id}`;
-    let conversation = this.conversations.find((item) => item.id === id);
-    if (!conversation) {
-      conversation = {
-        id,
-        title: user.name,
-        kind: 'direct',
-        participants: [user.id],
-        messages: []
-      };
-      this.conversations.push(conversation);
+  async openDirectChat(user: ChatUser): Promise<void> {
+    const existing = this.conversations.find(c => c.kind === 'direct' && c.participants.includes(user.id));
+    if (existing) { this.selectConversation(existing.id); return; }
+    try {
+      this.addConversation(await firstValueFrom(this.api.createConversation('direct', [user.id])));
+    } catch {
+      this.showPeople = false;
+      this.errorMessage = 'Impossible d’ouvrir la discussion.';
     }
-    this.activeConversationId = conversation.id;
-    this.showPeople = false;
+  }
+
+  private addConversation(conversation: ChatConversation): void {
+    this.api.conversations.update(list =>
+      list.some(c => c.id === conversation.id) ? list : [conversation, ...list]);
+    this.selectConversation(conversation.id);
   }
 
   openCallDialog(): void {
@@ -1899,7 +2086,7 @@ export class ChatComponent implements AfterViewChecked, OnDestroy {
     this.groupError = '';
   }
 
-  createGroup(): void {
+  async createGroup(): Promise<void> {
     const name = this.groupName.trim();
     const members = this.groupCandidates.filter((candidate) => candidate.selected);
     if (!name) return;
@@ -1907,23 +2094,27 @@ export class ChatComponent implements AfterViewChecked, OnDestroy {
       this.groupError = 'Sélectionnez au moins deux membres pour créer un groupe.';
       return;
     }
-
-    const conversation: Conversation = {
-      id: `group-${this.nextId()}`,
-      title: name,
-      kind: 'group',
-      participants: ['me', ...members.map((member) => member.id)],
-      messages: []
-    };
-    this.conversations.push(conversation);
-    this.activeConversationId = conversation.id;
-    this.showPeople = false;
-    this.closeGroupDialog();
+    try {
+      this.addConversation(await firstValueFrom(
+        this.api.createConversation('group', members.map(m => m.id), name)));
+      this.closeGroupDialog();
+    } catch {
+      this.groupError = 'Le groupe n’a pas pu être créé. Réessayez.';
+    }
   }
 
-  togglePin(message: Message): void {
-    this.activeConversation.pinnedMessageId =
-      this.activeConversation.pinnedMessageId === message.id ? undefined : message.id;
+  async togglePin(message: Message): Promise<void> {
+    const { id, pinnedMessageId } = this.activeConversation;
+    const next = pinnedMessageId === message.id ? null : message.id;
+    const setPin = (value: string | null) => this.api.conversations.update(list =>
+      list.map(c => c.id === id ? { ...c, pinnedMessageId: value } : c));
+    setPin(next);
+    try {
+      await firstValueFrom(this.api.pinMessage(id, next));
+    } catch {
+      setPin(pinnedMessageId ?? null);
+      this.errorMessage = 'L’épinglage a échoué.';
+    }
   }
 
   scrollToPinned(): void {
@@ -1935,6 +2126,8 @@ export class ChatComponent implements AfterViewChecked, OnDestroy {
 
   async openAttachment(attachment: ChatAttachment): Promise<void> {
     this.selectedAttachment = attachment;
+    await this.resolveUrl(attachment);
+    if (!attachment.url) return;
     if (!this.isTextDocument(attachment) || attachment.previewText !== undefined) return;
     if (attachment.size > 1_000_000) {
       attachment.previewText = 'Aperçu texte limité aux fichiers de moins de 1 Mo. Téléchargez le fichier pour le consulter.';
@@ -1942,6 +2135,7 @@ export class ChatComponent implements AfterViewChecked, OnDestroy {
     }
     try {
       const response = await fetch(attachment.url);
+      if (!response.ok) throw new Error();
       attachment.previewText = (await response.text()).slice(0, 12000);
     } catch {
       attachment.previewText = 'Impossible de lire l’aperçu. Téléchargez le fichier pour le consulter.';
@@ -2032,17 +2226,8 @@ export class ChatComponent implements AfterViewChecked, OnDestroy {
     this.isRecording = false;
 
     if (shouldSend && blob.size) {
-      const conversation = this.conversations.find((item) => item.id === this.recordingConversationId);
       const attachment = this.createBlobAttachment(blob, durationSeconds, type);
-      (conversation ?? this.activeConversation).messages.push({
-        id: this.nextId(),
-        author: 'Moi',
-        avatar: this.auth.currentUser()?.avatar ?? 'ME',
-        text: '',
-        time: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
-        mine: true,
-        attachments: [attachment]
-      });
+      void this.deliver(this.recordingConversationId, '', [attachment]);
     } else if (shouldSend) {
       this.voiceError = 'Aucun son n’a été enregistré. Réessayez.';
     }
@@ -2060,7 +2245,12 @@ export class ChatComponent implements AfterViewChecked, OnDestroy {
 
   onFilesSelected(event: Event): void {
     const input = event.target as HTMLInputElement;
+    this.errorMessage = '';
     for (const file of Array.from(input.files ?? [])) {
+      if (file.size > MAX_FILE_SIZE) {
+        this.errorMessage = `« ${file.name} » dépasse la limite de 4 Mo.`;
+        continue;
+      }
       this.pendingAttachments.push(this.createFileAttachment(file));
     }
     input.value = '';
@@ -2071,6 +2261,7 @@ export class ChatComponent implements AfterViewChecked, OnDestroy {
     const url = URL.createObjectURL(file);
     return {
       id: this.nextId(),
+      file,
       name: file.name,
       size: file.size,
       type,
@@ -2085,6 +2276,7 @@ export class ChatComponent implements AfterViewChecked, OnDestroy {
     const url = URL.createObjectURL(blob);
     return {
       id,
+      file: new File([blob], `message-vocal-${id}.${extension}`, { type }),
       name: `message-vocal-${id}.${extension}`,
       size: blob.size,
       type,
@@ -2121,19 +2313,37 @@ export class ChatComponent implements AfterViewChecked, OnDestroy {
 
   send(): void {
     const text = this.draft.trim();
-    if (!text && !this.pendingAttachments.length) return;
+    const conversationId = this.activeConversation.id;
+    if (this.sending || !conversationId || (!text && !this.pendingAttachments.length)) return;
 
-    this.activeConversation.messages.push({
-      id: this.nextId(),
-      author: 'Moi',
-      avatar: this.auth.currentUser()?.avatar ?? 'ME',
-      text,
-      time: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
-      mine: true,
-      attachments: [...this.pendingAttachments]
-    });
+    const attachments = this.pendingAttachments;
     this.draft = '';
     this.pendingAttachments = [];
+    void this.deliver(conversationId, text, attachments);
+  }
+
+  /** L'API accepte un fichier par message : le texte part avec le premier. */
+  private async deliver(conversationId: string, text: string, attachments: ChatAttachment[]): Promise<void> {
+    this.sending = true;
+    this.errorMessage = '';
+    const queue = [...attachments];
+    let remainingText = text;
+    try {
+      do {
+        const msg = await firstValueFrom(this.api.sendMessage(conversationId, remainingText, queue[0]?.file));
+        this.upsert(conversationId, [this.toMessage(msg)]);
+        remainingText = '';
+        const sent = queue.shift();
+        if (sent) URL.revokeObjectURL(sent.url);
+      } while (queue.length);
+    } catch {
+      // rien n'est perdu : on remet ce qui n'est pas parti dans la zone de saisie
+      this.draft = this.draft || remainingText;
+      this.pendingAttachments = [...queue, ...this.pendingAttachments];
+      this.errorMessage = 'Envoi impossible. Vérifiez votre connexion et réessayez.';
+    } finally {
+      this.sending = false;
+    }
   }
 
   private nextId(): number {
