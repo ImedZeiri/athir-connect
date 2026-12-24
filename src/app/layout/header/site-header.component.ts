@@ -784,6 +784,11 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
 
   get links(): HeaderLink[] {
     const role = this.role;
+
+    // Ne jamais afficher les liens publics (dont Contact) pendant une session
+    // authentifiée dont le profil/rôle est encore en cours de synchronisation.
+    if (this.isLoggedIn && !role) return [];
+
     return role ? ROLE_LINKS[role] : PUBLIC_LINKS;
   }
 
