@@ -28,7 +28,8 @@ export class AuthService {
   private readonly router = inject(Router);
 
   private readonly _user = signal<AuthUser | null>(this.loadUser());
-  /** Le token permet de reconnaître une session même si athir_user manque. */
+  // Le token permet de reconnaître la session dès le premier rendu après reload,
+  // même si le cache utilisateur est absent ou doit être resynchronisé.
   private readonly _hasToken = signal<boolean>(this.loadToken() !== null);
 
   readonly currentUser = this._user.asReadonly();
@@ -52,12 +53,10 @@ export class AuthService {
   logout(): void {
     this._user.set(null);
     this._hasToken.set(false);
-
     if (typeof sessionStorage !== 'undefined') {
       sessionStorage.removeItem(STORAGE_KEY);
       sessionStorage.removeItem(TOKEN_KEY);
     }
-
     this.router.navigate(['/']);
   }
 
@@ -107,16 +106,14 @@ export class AuthService {
 
   private loadUser(): AuthUser | null {
     if (typeof sessionStorage === 'undefined') return null;
-
     try {
       const raw = sessionStorage.getItem(STORAGE_KEY);
       if (!raw) return null;
-
       const user = JSON.parse(raw) as AuthUser;
-      if (!user || typeof user !== 'object' || !user.id || !user.role) return null;
-      return user;
+      return user && typeof user.id === 'number' && typeof user.role === 'string'
+        ? user
+        : null;
     } catch {
-      // Un cache utilisateur corrompu ne doit pas empêcher le démarrage de l'app.
       return null;
     }
   }

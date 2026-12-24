@@ -785,11 +785,10 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
   get links(): HeaderLink[] {
     const role = this.role;
 
-    // Ne jamais afficher les liens publics (dont Contact) pendant une session
-    // authentifiée dont le profil/rôle est encore en cours de synchronisation.
-    if (this.isLoggedIn && !role) return [];
-
-    return role ? ROLE_LINKS[role] : PUBLIC_LINKS;
+    // Ne jamais afficher les liens publics (dont Contact) pendant le
+    // rechargement d'une session authentifiée dont le rôle est en attente.
+    if (role) return ROLE_LINKS[role];
+    return this.isLoggedIn ? [] : PUBLIC_LINKS;
   }
 
   get cta(): HeaderLink | null {
@@ -1120,26 +1119,8 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
     }
   }
 
-  /**
-   * Les panneaux Join/Create sont rendus à l'intérieur de .primary-navigation.
-   * Sur mobile, fermer le menu burger masquerait donc aussi le panneau.
-   */
-  private prepareActionPanel(): void {
-    this.closeLanguageMenu();
-    this.userMenuOpen = false;
-
-    const compactNavigation =
-      this.isBrowser && window.matchMedia('(max-width: 1100px)').matches;
-
-    if (compactNavigation) {
-      this.menuOpen = true;
-    } else {
-      this.closeMenu();
-    }
-  }
-
   openJoinModal(): void {
-    this.prepareActionPanel();
+    this.closeMenu();
     this.closeCreateMenu();
     this.joinModalOpen = true;
     this.joinMeetingId = '';
@@ -1216,7 +1197,7 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
   // ---------- Menu déroulant "Créer une réunion" (manager) ----------
 
   openCreateMenu(): void {
-    this.prepareActionPanel();
+    this.closeMenu();
     this.closeJoinModal();
     this.createMenuOpen = true;
     this.copiedField = null;
