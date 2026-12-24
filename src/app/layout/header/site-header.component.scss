@@ -1489,7 +1489,6 @@ $bp-phone: 560px;
   }
 
   .join-dropdown {
-    z-index: 40;
     max-block-size: calc(100dvh - 36px);
   }
 
@@ -2595,4 +2594,67 @@ $bp-phone: 560px;
 
 @keyframes header-spin {
   to { transform: rotate(360deg); }
+}
+
+/* ============================================================
+   FIX AUTH + PANNEAUX JOIN / CREATE SUR MOBILE
+   Les panneaux restent dans le flux du menu burger : ils ne sont
+   plus positionnés en fixed à l'intérieur d'un parent scrollable
+   et animé (ce qui pouvait les découper ou les masquer).
+   ============================================================ */
+
+.site-header.is-auth .header-eyebrow {
+  display: none !important;
+}
+
+@media (max-width: 1100px) {
+  .site-header .primary-navigation.is-open .nav-utilities {
+    align-items: stretch;
+  }
+
+  .site-header .primary-navigation.is-open .nav-utilities .join-wrap {
+    order: 3;
+    display: flex;
+    flex: 1 1 100%;
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .site-header .primary-navigation.is-open .join-wrap > .cta-link {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .site-header .primary-navigation.is-open .join-wrap > .join-dropdown {
+    position: relative !important;
+    inset: auto !important;
+    display: block;
+    flex: 0 1 auto;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: none;
+    max-height: min(62dvh, 560px) !important;
+    margin: 10px 0 2px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    transform: none;
+    transform-origin: top center;
+    z-index: 50;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .site-header .primary-navigation.is-open .join-wrap > .join-dropdown.create-menu {
+    width: 100% !important;
+    max-width: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .site-header .primary-navigation.is-open .join-wrap > .join-dropdown {
+    max-height: min(58dvh, 500px) !important;
+    margin-top: 8px;
+  }
 }

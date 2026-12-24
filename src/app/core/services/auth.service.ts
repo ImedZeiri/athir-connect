@@ -28,9 +28,11 @@ export class AuthService {
   private readonly router = inject(Router);
 
   private readonly _user = signal<AuthUser | null>(this.loadUser());
+  /** Le token permet de reconnaître une session même si athir_user manque. */
+  private readonly _hasToken = signal<boolean>(this.loadToken() !== null);
 
   readonly currentUser = this._user.asReadonly();
-  readonly isLoggedIn  = computed(() => this._user() !== null);
+  readonly isLoggedIn  = computed(() => this._user() !== null || this._hasToken());
   readonly role        = computed(() => this._user()?.role ?? null);
 
   login(email: string, password: string): Observable<LoginResponse> {
@@ -38,6 +40,7 @@ export class AuthService {
       tap(res => {
         sessionStorage.setItem(TOKEN_KEY, res.access_token);
         sessionStorage.setItem(STORAGE_KEY, JSON.stringify(res.user));
+        this._hasToken.set(true);
         this._user.set(res.user);
       }),
       catchError((err: HttpErrorResponse) =>
@@ -48,8 +51,13 @@ export class AuthService {
 
   logout(): void {
     this._user.set(null);
-    sessionStorage.removeItem(STORAGE_KEY);
-    sessionStorage.removeItem(TOKEN_KEY);
+    this._hasToken.set(false);
+
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.removeItem(STORAGE_KEY);
+      sessionStorage.removeItem(TOKEN_KEY);
+    }
+
     this.router.navigate(['/']);
   }
 
@@ -85,12 +93,31 @@ export class AuthService {
   }
 
   getToken(): string | null {
-    return sessionStorage.getItem(TOKEN_KEY);
+    if (typeof sessionStorage === 'undefined') return null;
+    try {
+      return sessionStorage.getItem(TOKEN_KEY);
+    } catch {
+      return null;
+    }
+  }
+
+  private loadToken(): string | null {
+    return this.getToken();
   }
 
   private loadUser(): AuthUser | null {
     if (typeof sessionStorage === 'undefined') return null;
-    const raw = sessionStorage.getItem(STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as AuthUser) : null;
+
+    try {
+      const raw = sessionStorage.getItem(STORAGE_KEY);
+      if (!raw) return null;
+
+      const user = JSON.parse(raw) as AuthUser;
+      if (!user || typeof user !== 'object' || !user.id || !user.role) return null;
+      return user;
+    } catch {
+      // Un cache utilisateur corrompu ne doit pas empêcher le démarrage de l'app.
+      return null;
+    }
   }
 }

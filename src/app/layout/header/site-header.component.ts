@@ -1115,11 +1115,26 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
     }
   }
 
-  openJoinModal(): void {
-    // Sur mobile, la modale est rendue à l'intérieur du <nav>.
-    // Ne pas fermer le menu burger ici : cela détruirait aussi la modale.
-    this.userMenuOpen = false;
+  /**
+   * Les panneaux Join/Create sont rendus à l'intérieur de .primary-navigation.
+   * Sur mobile, fermer le menu burger masquerait donc aussi le panneau.
+   */
+  private prepareActionPanel(): void {
     this.closeLanguageMenu();
+    this.userMenuOpen = false;
+
+    const compactNavigation =
+      this.isBrowser && window.matchMedia('(max-width: 1100px)').matches;
+
+    if (compactNavigation) {
+      this.menuOpen = true;
+    } else {
+      this.closeMenu();
+    }
+  }
+
+  openJoinModal(): void {
+    this.prepareActionPanel();
     this.closeCreateMenu();
     this.joinModalOpen = true;
     this.joinMeetingId = '';
@@ -1196,9 +1211,7 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
   // ---------- Menu déroulant "Créer une réunion" (manager) ----------
 
   openCreateMenu(): void {
-    // Garder le <nav> monté sur mobile pour que le panneau fixe reste visible.
-    this.userMenuOpen = false;
-    this.closeLanguageMenu();
+    this.prepareActionPanel();
     this.closeJoinModal();
     this.createMenuOpen = true;
     this.copiedField = null;

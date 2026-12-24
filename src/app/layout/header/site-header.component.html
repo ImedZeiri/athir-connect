@@ -25,7 +25,7 @@
       </a>
     </div>
 
-    @if (!user && !isLoggedIn) {
+    @if (!isLoggedIn) {
       <p class="header-eyebrow">
         <span class="eyebrow-rule" aria-hidden="true"></span>
         {{ copy['header.eyebrow'] || t('header.eyebrow') }}
@@ -556,6 +556,8 @@
               </div>
             }
           </div>
+        } @else if (isLoggedIn) {
+          <span class="login-link" aria-live="polite">{{ t('app.loading') }}</span>
         } @else {
           <button class="login-link" type="button" (click)="openLogin()">{{ t('app.login') }}</button>
         }
