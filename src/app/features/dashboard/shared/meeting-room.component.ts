@@ -177,7 +177,7 @@ const DEMO_GUESTS: never[] = [];
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
                   </button>
                 }
-                <div class="grid" [class]="'grid ' + layoutMode()" [style.--cols]="columns()" [style.--others]="participants().length - 1">
+                <div class="grid" [class]="'grid ' + layoutMode()" [class.few]="participants().length <= 3" [style.--cols]="columns()" [style.--others]="participants().length - 1">
                   @for (p of participants(); track p.id) {
                     <article class="tile" [class.pinned]="pinnedId() === p.id" [class.speaking]="p.isLocal && micLevel() > 12" (dblclick)="togglePinned(p.id)">
                       @if (p.isLocal && cameraStream()) {
@@ -528,7 +528,7 @@ const DEMO_GUESTS: never[] = [];
       .context-hint { color: #b8c6d9; font-size: 12px; text-align: right; }
       .error { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 12px; margin: 0; padding: 10px 14px; border: 1px solid #fecdd3; border-radius: 12px; background: #fff1f2; color: #9f1239; font-size: 13px; }
       .error button { display: grid; min-width: 44px; min-height: 44px; place-items: center; border: 0; border-radius: 8px; background: none; color: inherit; cursor: pointer; }
-      video { display: block; width: 100%; height: 100%; object-fit: cover; }
+      video { display: block; width: 100%; height: 100%; object-fit: contain; } /* image entière, jamais rognée */
       video.mirror { transform: scaleX(-1); }
       .lobby { display: flex; min-height: 0; flex: 1; overflow-y: auto; padding: 24px 0; }
       .lobby-inner { display: grid; width: min(1120px, 100%); grid-template-columns: minmax(0, 1.45fr) minmax(340px, 1fr); align-items: center; gap: 32px; margin: auto; }
@@ -934,6 +934,35 @@ const DEMO_GUESTS: never[] = [];
         .stage.no-strip > .strip-toggle { bottom: 0; }
         .strip-toggle svg { transform: rotate(90deg); }
         .stage.no-strip > .strip-toggle svg { transform: rotate(-90deg); }
+      }
+      /* ===== Mobile : finitions (en dernier pour primer sur le thème) ===== */
+      @media (max-width: 720px) {
+        .room-header { flex-wrap: wrap; row-gap: 6px; }
+        .title { flex: 1 1 150px; gap: 8px; }
+        .head-actions { width: auto; margin-left: auto; justify-content: flex-end; }
+        .head-btn { min-width: 36px; height: 36px; }
+
+        /* Le libellé reste une petite pastille en bas, au lieu d’être étiré sur toute la hauteur */
+        .share span { top: auto; bottom: 8px; max-width: calc(100% - 16px); }
+
+        .dock-group.center, .dock-group.panels { width: 100%; flex-wrap: wrap; justify-content: center; gap: 6px; overflow: visible; }
+        .dock { gap: 6px; }
+        .control { width: 40px; min-height: 40px; flex: 0 0 40px; }
+        .orb { width: 40px; height: 40px; }
+        .control.leave { position: relative; margin-left: 2px; }
+      }
+      @media (max-width: 400px) {
+        .dock-group.center, .dock-group.panels { gap: 3px; }
+        .control, .orb { width: 36px; }
+        .control { flex-basis: 36px; }
+        .control.leave { margin-left: 0; }
+        .control.leave .orb { width: 36px; }
+        .head-actions { gap: 4px; }
+      }
+      /* Téléphone en portrait : participants empilés, plus adaptés à une vidéo entière */
+      @media (max-width: 720px) and (orientation: portrait) {
+        .grid.gallery.few { grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(150px, 1fr); }
+        .preview { aspect-ratio: 4 / 3; }
       }
     `,
   ],
