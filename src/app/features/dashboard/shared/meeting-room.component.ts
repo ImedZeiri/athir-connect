@@ -61,7 +61,7 @@ const DEMO_GUESTS: never[] = [];
   standalone: true,
   imports: [NgTemplateOutlet, MeetIconComponent, WhiteboardComponent, MeetingAttachmentsComponent],
   template: `
-    <main class="room">
+    <main class="room" aria-label="Espace de réunion">
       <header class="room-header">
         <div class="title">
           <button type="button" class="head-btn" (click)="requestLeave()" aria-label="Retour aux réunions" title="Retour">
@@ -74,12 +74,16 @@ const DEMO_GUESTS: never[] = [];
         </div>
         <div class="head-actions">
           @if (recording()) {
-            <span class="rec-pill"><span></span> REC {{ clock(recordSeconds()) }}</span>
+            <span class="rec-pill" role="status"><span></span> Enregistrement {{ clock(recordSeconds()) }}</span>
+          } @else {
+            @if (remoteRec(); as rec) {
+              <span class="rec-pill" role="status" [title]="'Enregistrement démarré à ' + rec.since"><span></span> REC {{ clock(remoteRecSeconds()) }} · depuis {{ rec.since }}</span>
+            }
           }
           @if (joined()) {
             <span class="timer" title="Temps passé dans la salle"><app-meet-icon name="clock" />{{ clock(seconds()) }}</span>
           }
-          <button type="button" class="head-btn" (click)="copyInvite()" title="Copier l’invitation"><app-meet-icon name="copy" /><span class="label">Inviter</span></button>
+          <button type="button" class="head-btn" (click)="copyInvite()" title="Copier l’identifiant et le mot de passe"><app-meet-icon name="copy" /><span class="label">Inviter</span></button>
           <button type="button" class="head-btn" (click)="toggleFullscreen()" [attr.aria-pressed]="fullscreen()" [title]="fullscreen() ? 'Quitter le plein écran (F)' : 'Plein écran (F)'">
             <app-meet-icon [name]="fullscreen() ? 'fullExit' : 'full'" /><span class="label">{{ fullscreen() ? 'Réduire' : 'Plein écran' }}</span>
           </button>
@@ -106,18 +110,18 @@ const DEMO_GUESTS: never[] = [];
                 <small>Caméra désactivée</small>
               }
               <div class="preview-controls">
-                <button type="button" class="round" [class.off]="!micStream()" (click)="toggleMic()" [attr.aria-pressed]="!!micStream()" aria-label="Micro" title="Micro (M)">
+                <button type="button" class="round" [class.off]="!micStream()" (click)="toggleMic()" [attr.aria-pressed]="!!micStream()" [attr.aria-label]="micStream() ? 'Couper le micro' : 'Activer le micro'" title="Micro (M)">
                   <app-meet-icon [name]="micStream() ? 'mic' : 'micOff'" />
                 </button>
-                <button type="button" class="round" [class.off]="!cameraStream()" (click)="toggleCamera()" [attr.aria-pressed]="!!cameraStream()" aria-label="Caméra" title="Caméra (V)">
+                <button type="button" class="round" [class.off]="!cameraStream()" (click)="toggleCamera()" [attr.aria-pressed]="!!cameraStream()" [attr.aria-label]="cameraStream() ? 'Couper la caméra' : 'Activer la caméra'" title="Caméra (V)">
                   <app-meet-icon [name]="cameraStream() ? 'camera' : 'cameraOff'" />
                 </button>
               </div>
             </div>
             <div class="lobby-card">
-              <span class="kicker">Avant d’entrer</span>
-              <h2>Prêt à rejoindre ?</h2>
-              <p>Vérifiez votre image et votre son. Vous pourrez les modifier à tout moment.</p>
+              <span class="kicker">Votre espace de réunion</span>
+              <h2>Installez-vous, puis rejoignez la réunion.</h2>
+              <p>Vérifiez votre caméra et votre micro. Vous pouvez aussi rejoindre sans les activer.</p>
               <span class="meter-label">{{ micStream() ? 'Parlez pour tester le micro' : 'Micro désactivé' }}</span>
               <div class="meter" role="meter" aria-label="Niveau du micro" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="micLevel()">
                 <span [style.width.%]="micLevel()"></span>
@@ -127,39 +131,63 @@ const DEMO_GUESTS: never[] = [];
                 <input type="checkbox" [checked]="startFullscreen()" (change)="startFullscreen.set(!startFullscreen())" />
                 Ouvrir la réunion en plein écran
               </label>
+              <p class="lobby-tip">Vos réglages restent accessibles pendant la réunion.</p>
               <button type="button" class="btn btn-primary join" (click)="join()">Rejoindre la réunion</button>
             </div>
           </div>
         </section>
       } @else {
+        <div class="meeting-context" [hidden]="presenting()" aria-label="Votre état dans la réunion">
+          <div class="context-status">
+            <span class="state-pill" [class.is-muted]="!micStream()"><app-meet-icon [name]="micStream() ? 'mic' : 'micOff'" />{{ micStream() ? 'Micro actif' : 'Micro coupé' }}</span>
+            <span class="state-pill" [class.is-muted]="!cameraStream()"><app-meet-icon [name]="cameraStream() ? 'camera' : 'cameraOff'" />{{ cameraStream() ? 'Caméra active' : 'Caméra coupée' }}</span>
+            @if (handUp()) { <span class="state-pill raised"><app-meet-icon name="hand" />Votre main est levée</span> }
+          </div>
+          <span class="context-hint">{{ presenting() ? 'Présentation en cours' : 'Double-cliquez sur un participant pour le mettre en avant' }}</span>
+        </div>
         <div class="layout">
+          @for (g of guests(); track g.socketId) {
+            @if (remoteStreams().get(g.socketId); as s) { <audio autoplay [srcObject]="s"></audio> }
+          }
           <section class="main" aria-label="Salle de réunion">
             @if (whiteboardOpen()) {
-              <app-whiteboard [meetingId]="meeting.id" [meetingTitle]="meeting.title" (closed)="whiteboardOpen.set(false)" />
-            } @else {
+              <app-whiteboard [meetingId]="meeting.id" [meetingTitle]="meeting.title" (closed)="whiteboardOpen.set(false)" (shared)="shareBoard($event)" />
+            } @else if (sharedBoard() && !presenting()) {
               <div class="stage">
+                <img [src]="sharedBoard()!" alt="Tableau blanc partagé" style="width:100%;height:100%;min-height:0;object-fit:contain" />
+              </div>
+            } @else {
+              <div class="stage" [class.presenting]="presenting()" [class.no-strip]="presenting() && !showStrip()">
                 @if (screenStream()) {
                   <div class="share">
                     <video autoplay playsinline [muted]="true" [srcObject]="screenStream()"></video>
                     <span>Votre écran partagé</span>
                     <button type="button" class="btn btn-danger" (click)="toggleScreen()">Arrêter le partage</button>
                   </div>
-                } @else if (remoteScreenStream()) {
+                } @else if (liveRemoteScreen()) {
                   <div class="share">
-                    <video autoplay playsinline [muted]="false" [srcObject]="remoteScreenStream()!"></video>
+                    <video autoplay playsinline [muted]="true" [srcObject]="liveRemoteScreen()!"></video>
                     <span>Partage d'écran distant</span>
                   </div>
+                }
+                @if (presenting()) {
+                  <button type="button" class="strip-toggle" (click)="showStrip.set(!showStrip())" [attr.aria-expanded]="showStrip()"
+                    [attr.aria-label]="(showStrip() ? 'Masquer' : 'Afficher') + ' les participants'"
+                    [title]="(showStrip() ? 'Masquer' : 'Afficher') + ' les participants (O)'">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+                  </button>
                 }
                 <div class="grid" [class]="'grid ' + layoutMode()" [style.--cols]="columns()" [style.--others]="participants().length - 1">
                   @for (p of participants(); track p.id) {
                     <article class="tile" [class.pinned]="pinnedId() === p.id" [class.speaking]="p.isLocal && micLevel() > 12" (dblclick)="togglePinned(p.id)">
                       @if (p.isLocal && cameraStream()) {
                         <video [class.mirror]="mirror()" autoplay playsinline [muted]="true" [srcObject]="cameraStream()"></video>
-                      } @else if (!p.isLocal && remoteStreams().get(p.id)?.getVideoTracks()?.length) {
-                        <video autoplay playsinline [muted]="false" [srcObject]="remoteStreams().get(p.id)!"></video>
+                      } @else if (!p.isLocal && p.cameraOn && remoteStreams().get(p.id)?.getVideoTracks()?.length) {
+                        <video autoplay playsinline [muted]="true" [srcObject]="remoteStreams().get(p.id)!"></video>
                       } @else {
                         <div class="placeholder" [class.lit]="p.cameraOn">
                           <span class="avatar big">{{ p.initials }}</span>
+                          <strong>{{ p.name }}</strong>
                           <small>{{ (!p.isLocal && p.cameraOn) ? 'Connexion en cours…' : 'Caméra désactivée' }}</small>
                         </div>
                       }
@@ -185,11 +213,11 @@ const DEMO_GUESTS: never[] = [];
           </section>
 
           @if (panel(); as current) {
-            <aside class="side" aria-label="Panneau latéral">
+            <aside class="side" aria-label="Panneau latéral" id="meeting-side-panel">
               <div class="side-head">
-                <div class="tabs" role="tablist">
+                <div class="tabs" role="group" aria-label="Choisir un panneau">
                   @for (tab of tabs; track tab.id) {
-                    <button type="button" role="tab" [class.active]="current === tab.id" [attr.aria-selected]="current === tab.id" (click)="panel.set(tab.id)">{{ tab.label }}@if (tab.id === 'files' && attachmentCount()) { <span class="count">{{ attachmentCount() }}</span> }</button>
+                    <button type="button" [class.active]="current === tab.id" [attr.aria-pressed]="current === tab.id" (click)="panel.set(tab.id)"><app-meet-icon [name]="tab.icon" /><span>{{ tab.label }}</span>@if (tab.id === 'files' && attachmentCount()) { <span class="count">{{ attachmentCount() }}</span> }</button>
                   }
                 </div>
                 <button type="button" class="side-close" (click)="closePanel()" aria-label="Fermer le panneau" title="Fermer le panneau (Échap)">
@@ -247,9 +275,9 @@ const DEMO_GUESTS: never[] = [];
                 }
                 @case ('chat') {
                   <div class="panel">
-                    <p class="hint">Messages visibles uniquement par vous.</p>
+                    <p class="hint">Messages visibles par tous les participants.</p>
                     <div class="messages" aria-live="polite">
-                      @for (message of messages(); track message.id) {
+                      @for (message of chatMessages(); track message.id) {
                         <div class="bubble"><p>{{ message.text }}</p><time>{{ message.time }}</time></div>
                       } @empty {
                         <p class="empty">La conversation commence ici.</p>
@@ -282,25 +310,25 @@ const DEMO_GUESTS: never[] = [];
 
         <nav class="dock" aria-label="Commandes de la réunion">
           <div class="dock-group center">
-            <button type="button" class="control" [class.off]="!micStream()" (click)="toggleMic()" [attr.aria-pressed]="!!micStream()" title="Micro (M)">
-              <span class="orb"><app-meet-icon [name]="micStream() ? 'mic' : 'micOff'" /></span><small>Micro</small>
+            <button type="button" class="control" [class.off]="!micStream()" (click)="toggleMic()" [attr.aria-pressed]="!!micStream()" [attr.aria-label]="micStream() ? 'Couper le micro' : 'Activer le micro'">
+              <span class="orb"><app-meet-icon [name]="micStream() ? 'mic' : 'micOff'" /></span><small data-key="M">{{ micStream() ? 'Micro actif' : 'Micro coupé' }}</small>
             </button>
-            <button type="button" class="control" [class.off]="!cameraStream()" (click)="toggleCamera()" [attr.aria-pressed]="!!cameraStream()" title="Caméra (V)">
-              <span class="orb"><app-meet-icon [name]="cameraStream() ? 'camera' : 'cameraOff'" /></span><small>Caméra</small>
+            <button type="button" class="control" [class.off]="!cameraStream()" (click)="toggleCamera()" [attr.aria-pressed]="!!cameraStream()" [attr.aria-label]="cameraStream() ? 'Couper la caméra' : 'Activer la caméra'">
+              <span class="orb"><app-meet-icon [name]="cameraStream() ? 'camera' : 'cameraOff'" /></span><small data-key="V">{{ cameraStream() ? 'Caméra active' : 'Caméra coupée' }}</small>
             </button>
-            <button type="button" class="control" [class.active]="screenStream()" (click)="toggleScreen()" [attr.aria-pressed]="!!screenStream()" title="Partager l’écran (S)">
-              <span class="orb"><app-meet-icon name="screen" /></span><small>Partager</small>
+            <button type="button" class="control" [class.active]="screenStream()" (click)="toggleScreen()" [attr.aria-pressed]="!!screenStream()" [attr.aria-label]="screenStream() ? 'Arrêter le partage d’écran' : 'Partager l’écran'">
+              <span class="orb"><app-meet-icon name="screen" /></span><small data-key="S">{{ screenStream() ? 'Arrêter le partage' : 'Partager' }}</small>
             </button>
             @if (canModerate()) {
-              <button type="button" class="control" [class.active]="whiteboardOpen()" (click)="toggleWhiteboard()" [attr.aria-pressed]="whiteboardOpen()" title="Tableau blanc (W)">
-                <span class="orb"><app-meet-icon name="board" /></span><small>Tableau</small>
+              <button type="button" class="control" [class.active]="whiteboardOpen()" (click)="toggleWhiteboard()" [attr.aria-pressed]="whiteboardOpen()">
+                <span class="orb"><app-meet-icon name="board" /></span><small data-key="W">Tableau</small>
               </button>
             }
-            <button type="button" class="control" [class.active]="handUp()" (click)="toggleHand()" [attr.aria-pressed]="handUp()" title="Lever la main (H)">
-              <span class="orb"><app-meet-icon name="hand" /></span><small>Main</small>
+            <button type="button" class="control" [class.active]="handUp()" (click)="toggleHand()" [attr.aria-pressed]="handUp()" [attr.aria-label]="handUp() ? 'Baisser la main' : 'Lever la main'">
+              <span class="orb"><app-meet-icon name="hand" /></span><small data-key="H">{{ handUp() ? 'Baisser la main' : 'Lever la main' }}</small>
             </button>
             <div class="reaction-wrap">
-              <button type="button" class="control" [class.active]="reactionsOpen()" (click)="reactionsOpen.set(!reactionsOpen())" [attr.aria-expanded]="reactionsOpen()">
+              <button type="button" class="control" [class.active]="reactionsOpen()" (click)="reactionsOpen.set(!reactionsOpen())" [attr.aria-expanded]="reactionsOpen()" aria-label="Choisir une réaction">
                 <span class="orb"><app-meet-icon name="smile" /></span><small>Réagir</small>
               </button>
               @if (reactionsOpen()) {
@@ -312,7 +340,7 @@ const DEMO_GUESTS: never[] = [];
               }
             </div>
             @if (canModerate()) {
-            <button type="button" class="control" [class.off]="recording()" (click)="toggleRecording()" [attr.aria-pressed]="recording()" title="Enregistrer la réunion (micro et caméra facultatifs)">
+            <button type="button" class="control" [class.off]="recording()" (click)="toggleRecording()" [attr.aria-pressed]="recording()">
               <span class="orb"><app-meet-icon name="record" /></span><small>{{ recording() ? 'Arrêter' : 'Enregistrer' }}</small>
             </button>
             }
@@ -322,14 +350,14 @@ const DEMO_GUESTS: never[] = [];
           </div>
           <div class="dock-group panels">
             @for (tab of tabs; track tab.id) {
-              <button type="button" class="control" [class.active]="panel() === tab.id" (click)="togglePanel(tab.id)" [attr.aria-pressed]="panel() === tab.id" [title]="tab.label + ' (' + tab.key + ')'">
+              <button type="button" class="control" [class.active]="panel() === tab.id" (click)="togglePanel(tab.id)" [attr.aria-expanded]="panel() === tab.id" aria-controls="meeting-side-panel">
                 <span class="orb">
                   <app-meet-icon [name]="tab.icon" />
                   @if (tab.id === 'people') {
                     <b [class.alert]="handCount()">{{ participants().length }}</b>
                   }
                 </span>
-                <small>{{ tab.label }}</small>
+                <small [attr.data-key]="tab.key">{{ tab.label }}</small>
               </button>
             }
           </div>
@@ -375,6 +403,25 @@ const DEMO_GUESTS: never[] = [];
           </section>
         </div>
       }
+      @if (recordingOffer(); as offer) {
+        <div class="backdrop">
+          <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="rec-title">
+            <span class="kicker">Enregistrement arrêté</span>
+            <h2 id="rec-title">Télécharger l’enregistrement ?</h2>
+            @if (recordingProgress() === null) {
+              <p>{{ offer.name }} ({{ (offer.size / 1048576).toFixed(1) }} Mo)</p>
+            } @else {
+              <p role="status">Téléchargement : {{ recordingProgress() }} %. Restez dans la salle.</p>
+            }
+            <div class="dialog-actions">
+              <button type="button" class="btn btn-outline" (click)="declineRecording()">{{ recordingProgress() === null ? 'Non merci' : 'Masquer et annuler' }}</button>
+              @if (recordingProgress() === null) {
+                <button type="button" class="btn btn-danger" (click)="acceptRecording()">Télécharger</button>
+              }
+            </div>
+          </section>
+        </div>
+      }
       @if (confirmLeave()) {
         <div class="backdrop" (click)="confirmLeave.set(false)">
           <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="leave-title" (click)="$event.stopPropagation()">
@@ -387,6 +434,18 @@ const DEMO_GUESTS: never[] = [];
                 <button type="button" class="btn btn-danger-soft" (click)="endForAll()">Terminer la réunion</button>
               }
               <button type="button" class="btn btn-danger" (click)="leave()">Quitter</button>
+            </div>
+          </section>
+        </div>
+      }
+      @if (confirmStopShare()) {
+        <div class="backdrop" (click)="confirmStopShare.set(false)">
+          <section class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="stop-share-title" (click)="$event.stopPropagation()">
+            <h2 id="stop-share-title">Arrêter le partage d’écran ?</h2>
+            <p>Les participants ne verront plus votre écran.</p>
+            <div class="dialog-actions">
+              <button type="button" class="btn btn-outline" (click)="confirmStopShare.set(false)">Continuer le partage</button>
+              <button type="button" class="btn btn-danger" (click)="confirmStop()">Arrêter le partage</button>
             </div>
           </section>
         </div>
@@ -422,172 +481,459 @@ const DEMO_GUESTS: never[] = [];
     </main>
   `,
   styles: [
+    // @import doit rester seul dans sa propre feuille
+    `@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Figtree:wght@400;500;600;700&display=swap');`,
     MEETING_THEME,
     `
-      :host { display: block; background: var(--navy-deep); }
-      .room { position: fixed; z-index: 1200; inset: 0; display: flex; height: 100vh; height: 100dvh; flex-direction: column; gap: 7px; padding: 7px 9px; overflow: hidden; background: var(--navy-deep); color: var(--ink); }
-      .room-header { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; color: #fff; }
-      .title, .head-actions { display: flex; align-items: center; gap: 8px; }
-      .title { min-width: 0; }
-      .title-text { min-width: 0; }
-      .head-actions { flex: 0 0 auto; gap: 5px; }
-      h1 { margin: 0; overflow: hidden; font-size: .88rem; letter-spacing: -.01em; text-overflow: ellipsis; white-space: nowrap; }
-      .title p { display: flex; align-items: center; gap: 6px; margin: 1px 0 0; overflow: hidden; color: rgb(255 255 255 / 68%); font-size: .66rem; white-space: nowrap; }
+      /* Design autonome : aucun changement des services, des permissions ou des flux média. */
+      :host { display: block; background: #101827; }
+      .room {
+        --navy-deep: #101827; --navy: #263650; --navy-hover: #344963;
+        --accent: #2563eb; --online: #4ade80; --danger: #dc2626; --danger-soft: #fff1f2;
+        --surface: #fff; --canvas: #f8fafc; --ink: #17243b; --ink-secondary: #43536b;
+        --muted: #526178; --border: #d8e0eb; --border-subtle: #e8edf4;
+        --navy-soft: #f0f4fa; --navy-tint: #e4ecf7;
+        position: fixed; z-index: 1200; inset: 0; display: flex; height: 100vh; height: 100dvh;
+        flex-direction: column; gap: 12px; padding: 16px 20px 12px; overflow: hidden;
+        background: radial-gradient(ellipse at 10% 0, #1b2941 0, #101827 55%); color: var(--ink);
+        font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        font-size: 14px; line-height: 1.5;
+      }
+      .room, .room *, .room *::before, .room *::after { box-sizing: border-box; }
+      button, input, select, textarea { font: inherit; }
+      button { touch-action: manipulation; }
+      button:disabled { cursor: not-allowed; opacity: .55; }
+      button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+        outline: 3px solid #60a5fa; outline-offset: 3px;
+      }
+      app-meet-icon { display: inline-flex; width: 20px; height: 20px; flex: 0 0 auto; }
+      .room-header { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 16px; min-height: 52px; color: #fff; }
+      .title, .head-actions { display: flex; align-items: center; gap: 12px; }
+      .title, .title-text { min-width: 0; }
+      .head-actions { flex: 0 0 auto; gap: 8px; }
+      h1 { margin: 0; overflow: hidden; font-size: 18px; font-weight: 650; letter-spacing: -.025em; text-overflow: ellipsis; white-space: nowrap; }
+      .title p { display: flex; align-items: center; gap: 7px; margin: 3px 0 0; overflow: hidden; color: #b8c6d9; font-size: 12px; white-space: nowrap; }
       .online-dot { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: var(--online); }
-      .head-btn { display: inline-flex; min-width: 30px; height: 30px; align-items: center; justify-content: center; gap: 5px; padding: 0 9px; border: 1px solid rgb(255 255 255 / 12%); border-radius: 8px; background: rgb(255 255 255 / 8%); color: #fff; font: inherit; font-size: .68rem; font-weight: 700; cursor: pointer; }
-      .head-btn:hover { background: rgb(255 255 255 / 18%); }
-      .timer, .rec-pill { display: inline-flex; height: 26px; align-items: center; gap: 6px; padding: 0 9px; border-radius: 999px; background: rgb(255 255 255 / 8%); font-size: .68rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-      .rec-pill { background: var(--danger); }
-      .rec-pill span { width: 7px; height: 7px; border-radius: 50%; background: #fff; animation: blink 1.2s infinite; }
-      .error { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 10px; margin: 0; padding: 8px 12px; border-radius: 10px; background: var(--danger-soft); color: #991b1b; font-size: .76rem; }
-      .error button { display: grid; padding: 4px; border: 0; background: none; color: inherit; cursor: pointer; }
-      video { width: 100%; height: 100%; object-fit: cover; }
+      .head-btn { display: inline-flex; min-width: 44px; height: 44px; align-items: center; justify-content: center; gap: 8px; padding: 0 12px; border: 1px solid #35445c; border-radius: 12px; background: #202e44; color: #f1f5f9; font-size: 12px; font-weight: 600; cursor: pointer; }
+      .head-btn:hover { background: #34445d; border-color: #526680; }
+      .timer, .rec-pill { display: inline-flex; min-height: 34px; align-items: center; gap: 7px; padding: 5px 10px; border: 1px solid #35445c; border-radius: 99px; background: #202e44; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .rec-pill { border-color: #a64454; background: #542535; color: #ffe4e6; }
+      .rec-pill span { width: 7px; height: 7px; border-radius: 50%; background: #fb7185; animation: blink 1.5s infinite; }
+      .meeting-context { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 12px; }
+      .context-status { display: flex; flex-wrap: wrap; gap: 8px; }
+      .state-pill { display: inline-flex; align-items: center; gap: 6px; color: #bbf7d0; font-size: 12px; }
+      .state-pill app-meet-icon { width: 15px; height: 15px; }
+      .state-pill.is-muted { color: #c3cede; }
+      .state-pill.raised { color: #fde68a; }
+      .context-hint { color: #b8c6d9; font-size: 12px; text-align: right; }
+      .error { display: flex; flex: 0 0 auto; align-items: center; justify-content: space-between; gap: 12px; margin: 0; padding: 10px 14px; border: 1px solid #fecdd3; border-radius: 12px; background: #fff1f2; color: #9f1239; font-size: 13px; }
+      .error button { display: grid; min-width: 44px; min-height: 44px; place-items: center; border: 0; border-radius: 8px; background: none; color: inherit; cursor: pointer; }
+      video { display: block; width: 100%; height: 100%; object-fit: cover; }
       video.mirror { transform: scaleX(-1); }
-
-      .lobby { display: flex; min-height: 0; flex: 1; overflow-y: auto; }
-      .lobby-inner { display: grid; width: min(860px, 100%); grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr); align-items: center; gap: 14px; margin: auto; }
-      .preview { position: relative; display: flex; aspect-ratio: 16 / 10; flex-direction: column; align-items: center; justify-content: center; gap: 8px; overflow: hidden; border: 1px solid rgb(255 255 255 / 10%); border-radius: 14px; background: radial-gradient(circle at 50% 40%, var(--navy-hover), var(--navy) 75%); color: rgb(255 255 255 / 72%); }
+      .lobby { display: flex; min-height: 0; flex: 1; overflow-y: auto; padding: 24px 0; }
+      .lobby-inner { display: grid; width: min(1120px, 100%); grid-template-columns: minmax(0, 1.45fr) minmax(340px, 1fr); align-items: center; gap: 32px; margin: auto; }
+      .preview { position: relative; display: flex; aspect-ratio: 16 / 11; flex-direction: column; align-items: center; justify-content: center; gap: 14px; overflow: hidden; border: 1px solid #394963; border-radius: 24px; background: radial-gradient(circle at 50% 40%, #2c3f5c, #18263c 75%); color: #d0daea; }
       .preview video { position: absolute; inset: 0; }
-      .preview-controls { position: absolute; bottom: 11px; display: flex; gap: 9px; }
-      .round { display: grid; width: 40px; height: 40px; place-items: center; border: 1px solid rgb(255 255 255 / 20%); border-radius: 50%; background: rgb(255 255 255 / 16%); color: #fff; cursor: pointer; backdrop-filter: blur(6px); }
-      .round.off { border-color: transparent; background: var(--danger); }
-      .round app-meet-icon { width: 17px; height: 17px; }
-      .lobby-card { display: flex; flex-direction: column; gap: 8px; padding: 18px; border-radius: 14px; background: var(--surface); box-shadow: 0 24px 60px rgb(0 0 0 / 30%); }
-      .lobby-card h2 { margin: 0; font-size: 1.05rem; letter-spacing: -.02em; }
-      .lobby-card p { margin: 0; color: var(--muted); font-size: .72rem; line-height: 1.55; }
-      .meter-label { margin-top: 2px; color: var(--ink-secondary); font-size: .66rem; font-weight: 700; }
-      .meter { height: 6px; overflow: hidden; border-radius: 99px; background: var(--navy-tint); }
-      .meter span { display: block; height: 100%; background: var(--online); transition: width 90ms linear; }
-      .check { display: flex; align-items: center; gap: 7px; margin-top: 4px; color: var(--ink-secondary); font-size: .7rem; cursor: pointer; }
-      .check input { width: 14px; height: 14px; accent-color: var(--navy); }
-      .join { min-height: 36px; margin-top: 4px; font-size: .75rem; }
-
-      .layout { position: relative; display: flex; min-height: 0; flex: 1; gap: 7px; }
+      .preview small { font-size: 13px; }
+      .preview-controls { position: absolute; bottom: 22px; display: flex; gap: 12px; padding: 8px; border: 1px solid #465771; border-radius: 18px; background: rgb(16 24 39 / 80%); backdrop-filter: blur(8px); }
+      .round { display: grid; width: 48px; height: 48px; place-items: center; border: 1px solid #526078; border-radius: 12px; background: #34435b; color: #fff; cursor: pointer; }
+      .round:hover { background: #475973; }
+      .round.off { border-color: #fda4af; background: #9f243d; }
+      .lobby-card { display: flex; flex-direction: column; gap: 16px; padding: 32px; border: 1px solid #e2e8f0; border-radius: 24px; background: var(--surface); box-shadow: 0 24px 60px rgb(0 0 0 / 20%); }
+      .kicker { color: #1d4ed8; font-size: 11px; font-weight: 750; letter-spacing: .1em; text-transform: uppercase; }
+      .lobby-card h2 { margin: 0; font-size: 28px; line-height: 1.2; letter-spacing: -.035em; }
+      .lobby-card p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.65; }
+      .lobby-card .lobby-tip { font-size: 12px; }
+      .meter-label { color: var(--ink-secondary); font-size: 12px; font-weight: 600; }
+      .meter { height: 8px; margin-top: -8px; overflow: hidden; border-radius: 99px; background: #e2e8f0; }
+      .meter span { display: block; height: 100%; background: #16a34a; transition: width 90ms linear; }
+      .check { display: flex; align-items: center; gap: 10px; color: var(--ink-secondary); font-size: 13px; cursor: pointer; }
+      .check input { width: 18px; height: 18px; accent-color: #2563eb; }
+      .btn { display: inline-flex; min-height: 44px; align-items: center; justify-content: center; gap: 8px; padding: 10px 16px; border: 1px solid transparent; border-radius: 11px; font-size: 13px; font-weight: 650; line-height: 1.35; cursor: pointer; }
+      .btn-primary { background: #2563eb; color: #fff; }
+      .btn-primary:hover:not(:disabled) { background: #1d4ed8; }
+      .btn-soft { background: #eaf1ff; color: #1d4ed8; }
+      .btn-outline { border-color: var(--border); background: #fff; color: var(--ink); }
+      .btn-danger { background: #dc2626; color: #fff; }
+      .btn-danger:hover:not(:disabled) { background: #b91c1c; }
+      .btn-danger-soft { border-color: #fecdd3; background: #fff1f2; color: #be123c; }
+      .join { min-height: 50px; width: 100%; font-size: 15px; }
+      .layout { position: relative; display: flex; min-height: 0; flex: 1; gap: 16px; }
       .main { display: flex; min-width: 0; min-height: 0; flex: 1; flex-direction: column; }
-      app-whiteboard { display: flex; min-height: 0; flex: 1; flex-direction: column; }
-      .stage { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 7px; }
-      .share { position: relative; min-height: 0; flex: 1; overflow: hidden; border-radius: 16px; background: #000; }
+      app-whiteboard { display: flex; min-height: 0; flex: 1; flex-direction: column; overflow: hidden; border-radius: 16px; }
+      .stage { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 12px; }
+      .share { position: relative; min-height: 150px; flex: 1; overflow: hidden; border: 1px solid #394963; border-radius: 18px; background: #080d16; }
       .share video { position: absolute; inset: 0; object-fit: contain; }
-      .share span { position: absolute; left: 12px; top: 12px; padding: 6px 11px; border-radius: 9px; background: rgb(11 20 38 / 82%); color: #fff; font-size: .74rem; }
-      .share .btn { position: absolute; right: 12px; top: 12px; }
-      .grid { display: grid; min-height: 0; flex: 1; gap: 7px; overflow: auto; }
-      .grid.gallery { grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); grid-auto-rows: minmax(120px, 1fr); }
-      .grid.focused { grid-template-columns: minmax(0, 1fr) clamp(130px, 18%, 210px); grid-template-rows: repeat(var(--others), minmax(84px, 1fr)); grid-auto-flow: row dense; }
+      .share span { position: absolute; left: 14px; top: 14px; max-width: 45%; padding: 7px 10px; border-radius: 8px; background: rgb(16 24 39 / 88%); color: #fff; font-size: 12px; }
+      .share .btn { position: absolute; right: 14px; top: 14px; }
+      .grid { display: grid; min-height: 0; flex: 1; gap: 12px; overflow: auto; scrollbar-width: thin; scrollbar-color: #64748b transparent; }
+      .grid.gallery { grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); grid-auto-rows: minmax(160px, 1fr); }
+      .grid.focused { grid-template-columns: minmax(0, 1fr) clamp(150px, 22%, 250px); grid-template-rows: repeat(var(--others), minmax(112px, 1fr)); grid-auto-flow: row dense; }
       .grid.focused .tile { grid-column: 2; }
       .grid.focused .tile.pinned { grid-column: 1; grid-row: 1 / -1; }
-      .grid.sharing { flex: 0 0 104px; grid-auto-flow: column; grid-auto-columns: 160px; justify-content: safe center; }
-      .tile { position: relative; min-width: 0; min-height: 0; overflow: hidden; border: 1.5px solid rgb(255 255 255 / 6%); border-radius: 11px; background: var(--navy); transition: border-color 150ms ease; }
-      .tile.pinned { border-color: var(--accent); }
-      .tile.speaking { border-color: var(--online); }
+      .grid.sharing { flex: 0 0 130px; grid-template-columns: none; grid-template-rows: 1fr; grid-auto-flow: column; grid-auto-columns: 180px; justify-content: safe center; }
+      .tile { position: relative; min-width: 0; min-height: 0; overflow: hidden; border: 2px solid #35445d; border-radius: 18px; background: radial-gradient(ellipse at 50% 35%, #293c57, #1c2a40 80%); transition: border-color 150ms ease; animation: tile-in 180ms ease-out; }
+      .tile.pinned { border-color: #60a5fa; }
+      .tile.speaking { border-color: #4ade80; box-shadow: inset 0 0 0 1px #4ade80; }
       .tile video { position: absolute; inset: 0; }
-      .placeholder { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; color: rgb(255 255 255 / 60%); font-size: .68rem; }
-      .placeholder.lit { background: radial-gradient(circle at 50% 42%, #2c4a77, var(--navy) 72%); }
-      .avatar { position: relative; display: grid; width: 28px; height: 28px; flex: 0 0 auto; place-items: center; border-radius: 50%; background: var(--navy-tint); color: var(--navy); font-size: .6rem; font-weight: 800; }
-      .avatar.big { width: 58px; height: 58px; border: 2px solid rgb(255 255 255 / 18%); background: linear-gradient(145deg, var(--navy-hover), var(--navy-deep)); color: #fff; font-size: .95rem; }
-      .avatar i { position: absolute; right: -1px; bottom: 0; width: 8px; height: 8px; border: 2px solid #fff; border-radius: 50%; background: var(--online); }
-      .grid.sharing .avatar.big, .grid.focused .tile:not(.pinned) .avatar.big { width: 44px; height: 44px; font-size: .8rem; }
+      .placeholder { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; color: #c3cede; font-size: 13px; }
+      .placeholder.lit { background: radial-gradient(circle at 50% 42%, #345374, #1c2a40 72%); }
+      .avatar { position: relative; display: grid; width: 38px; height: 38px; flex: 0 0 auto; place-items: center; border-radius: 50%; background: #eaf1ff; color: #234477; font-size: 12px; font-weight: 700; }
+      .avatar.big { width: clamp(64px, 8vw, 104px); height: clamp(64px, 8vw, 104px); border: 1px solid #57749c; background: linear-gradient(145deg, #496591, #2e4369); color: #fff; font-size: clamp(22px, 2.5vw, 34px); box-shadow: 0 12px 32px rgb(0 0 0 / 15%); }
+      .avatar i { position: absolute; right: 0; bottom: 0; width: 10px; height: 10px; border: 2px solid #fff; border-radius: 50%; background: #16a34a; }
+      .grid.sharing .avatar.big, .grid.focused .tile:not(.pinned) .avatar.big { width: 48px; height: 48px; font-size: 18px; }
       .grid.sharing .placeholder small, .grid.focused .tile:not(.pinned) .placeholder small { display: none; }
-      .caption { position: absolute; left: 7px; bottom: 7px; display: flex; max-width: calc(100% - 20px); align-items: center; gap: 5px; padding: 4px 8px; border-radius: 7px; background: rgb(11 20 38 / 76%); color: #fff; font-size: .66rem; backdrop-filter: blur(6px); }
-      .caption strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .caption.muted app-meet-icon { color: #fca5a5; }
-      .pin { position: absolute; top: 7px; right: 7px; display: grid; width: 26px; height: 26px; place-items: center; border: 0; border-radius: 7px; background: rgb(11 20 38 / 70%); color: #fff; cursor: pointer; opacity: 0; transition: opacity 140ms ease; }
+      .caption { position: absolute; left: 10px; bottom: 10px; display: flex; max-width: calc(100% - 20px); align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid rgb(255 255 255 / 12%); border-radius: 9px; background: rgb(12 20 34 / 86%); color: #fff; font-size: 12px; backdrop-filter: blur(8px); }
+      .caption strong { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+      .caption app-meet-icon { width: 16px; height: 16px; }
+      .caption.muted app-meet-icon { color: #fda4af; }
+      .pin { position: absolute; top: 10px; right: 10px; display: grid; width: 44px; height: 44px; place-items: center; border: 1px solid #526078; border-radius: 10px; background: rgb(16 24 39 / 80%); color: #dbeafe; cursor: pointer; opacity: .7; transition: opacity 140ms ease; }
       .tile:hover .pin, .pin:focus-visible, .pin.active { opacity: 1; }
-      .pin.active { background: var(--accent); }
-      @media (hover: none) { .pin { opacity: 1; } }
-      .hand-badge { position: absolute; top: 7px; left: 7px; display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 99px; background: #fef3c7; color: #92400e; font-size: .62rem; font-weight: 800; }
-      .reaction { position: absolute; left: 50%; bottom: 46px; font-size: 2.6rem; animation: rise 2.4s ease-out forwards; }
-
-      .side { display: flex; width: 280px; min-height: 0; flex: 0 0 280px; flex-direction: column; overflow: hidden; border-radius: 12px; background: var(--surface); animation: slide 180ms ease-out; }
-      .side-head { display: flex; align-items: center; gap: 6px; padding: 6px; border-bottom: 1px solid var(--border); }
-      .tabs { display: flex; flex: 1; gap: 2px; padding: 3px; border-radius: 9px; background: var(--navy-soft); }
-      .tabs button { flex: 1; padding: 5px 4px; border: 0; border-radius: 7px; background: transparent; color: var(--ink-secondary); font: inherit; font-size: .68rem; font-weight: 700; cursor: pointer; }
-      .tabs button.active { background: var(--navy); color: #fff; }
-      .tabs .count { margin-left: 4px; padding: 0 5px; border-radius: 99px; background: var(--accent); color: #fff; font-size: .56rem; }
-      .side-close { display: grid; width: 28px; height: 28px; flex: 0 0 28px; place-items: center; border: 0; border-radius: 8px; background: var(--navy-soft); color: var(--navy); cursor: pointer; }
-      .side-close:hover { background: var(--navy-tint); }
-      .panel { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 7px; padding: 8px; }
-      .field { width: 100%; padding: 6px 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--canvas); color: var(--ink); font: inherit; font-size: .72rem; }
-      .row { display: flex; flex-wrap: wrap; gap: 5px; }
-      .row .btn { flex: 1 1 auto; min-height: 28px; padding: 0 6px; font-size: .64rem; white-space: nowrap; }
+      .pin.active { border-color: #60a5fa; background: #1d4ed8; color: #fff; }
+      .hand-badge { position: absolute; top: 10px; left: 10px; display: inline-flex; align-items: center; gap: 6px; max-width: calc(100% - 70px); padding: 6px 10px; border-radius: 99px; background: #fef3c7; color: #78350f; font-size: 12px; font-weight: 650; }
+      .hand-badge app-meet-icon { width: 16px; height: 16px; }
+      .reaction { position: absolute; left: 50%; bottom: 50px; font-size: 44px; animation: rise 2.4s ease-out forwards; }
+      .side { display: flex; width: 360px; min-width: 0; min-height: 0; flex: 0 0 360px; flex-direction: column; overflow: hidden; border: 1px solid #d8e0eb; border-radius: 18px; background: #fff; animation: slide 180ms ease-out; }
+      .side-head { display: flex; align-items: center; gap: 8px; padding: 12px; border-bottom: 1px solid var(--border); }
+      .tabs { display: flex; min-width: 0; flex: 1; gap: 2px; padding: 3px; border-radius: 10px; background: #f0f4fa; }
+      .tabs button { flex: 1; min-width: 0; min-height: 44px; padding: 4px; border: 0; border-radius: 8px; background: transparent; color: #43536b; font-size: 11px; font-weight: 650; cursor: pointer; }
+      .tabs button.active { background: #fff; color: #1d4ed8; box-shadow: 0 1px 5px rgb(23 36 59 / 12%); }
+      .tabs .count { margin-left: 2px; padding: 1px 4px; border-radius: 99px; background: #2563eb; color: #fff; font-size: 10px; }
+      .side-close { display: grid; width: 44px; height: 44px; flex: 0 0 44px; place-items: center; border: 0; border-radius: 10px; background: #f0f4fa; color: #43536b; cursor: pointer; }
+      .side-close:hover { background: #e2e8f0; }
+      .panel { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 14px; padding: 16px; overflow-y: auto; }
+      .field { width: 100%; min-height: 44px; padding: 11px 12px; border: 1px solid #cbd5e1; border-radius: 11px; background: #f8fafc; color: #17243b; font-size: 14px; }
+      .field::placeholder { color: #64748b; opacity: 1; }
+      .row { display: flex; flex-wrap: wrap; gap: 8px; }
+      .row .btn { flex: 1 1 auto; padding: 8px; font-size: 12px; }
       ul { min-height: 0; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
-      li { display: flex; align-items: center; gap: 6px; padding: 6px 1px; border-bottom: 1px solid var(--border-subtle); color: var(--muted); }
-      .person { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 0; }
-      .person strong { overflow: hidden; color: var(--ink); font-size: .72rem; text-overflow: ellipsis; white-space: nowrap; }
-      .person small { font-size: .62rem; }
-      .mini { display: grid; width: 25px; height: 25px; flex: 0 0 25px; place-items: center; padding: 0; border: 0; border-radius: 7px; background: var(--navy-soft); color: var(--navy); cursor: pointer; }
-      .mini.off, .mini.danger { background: var(--danger-soft); color: var(--danger); }
-      .mini:disabled { cursor: default; opacity: .65; }
-      button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-      .hint { margin: 0; color: var(--muted); font-size: .64rem; }
-      .messages { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: 8px; overflow-y: auto; }
-      .bubble { align-self: flex-end; max-width: 88%; padding: 6px 9px; border-radius: 14px 14px 4px 14px; background: var(--navy); color: #fff; }
-      .bubble p { margin: 0; font-size: .72rem; overflow-wrap: anywhere; }
-      .bubble time { display: block; margin-top: 3px; font-size: .6rem; opacity: .7; text-align: right; }
-      .empty { justify-content: center; margin: auto 0; color: var(--muted); font-size: .76rem; text-align: center; }
-      .composer { display: flex; gap: 7px; }
-      .notes { min-height: 0; flex: 1; resize: none; line-height: 1.6; }
-
-      .dock { display: grid; flex: 0 0 auto; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; }
-      .dock-group { display: flex; align-items: flex-start; gap: 3px; }
-      .dock-group.center { grid-column: 2; }
-      .dock-group.panels { grid-column: 3; justify-self: end; }
-      .control { display: flex; width: 56px; flex-direction: column; align-items: center; gap: 3px; padding: 1px 0; border: 0; background: none; color: #fff; font: inherit; cursor: pointer; }
-      .control small { color: rgb(255 255 255 / 72%); font-size: .59rem; font-weight: 650; white-space: nowrap; }
-      .orb { position: relative; display: grid; width: 36px; height: 36px; place-items: center; border-radius: 11px; background: rgb(255 255 255 / 10%); transition: background 140ms ease, transform 140ms ease; }
-      .orb app-meet-icon { width: 17px; height: 17px; }
-      .control:hover .orb { background: rgb(255 255 255 / 20%); transform: translateY(-2px); }
-      .control.active .orb { background: var(--accent); }
-      .control.off .orb, .control.leave .orb { background: var(--danger); }
-      .orb b { position: absolute; top: -5px; right: -5px; display: grid; min-width: 16px; height: 16px; place-items: center; padding: 0 4px; border: 2px solid var(--navy-deep); border-radius: 99px; background: var(--online); color: #062814; font-size: .56rem; }
-      .orb b.alert { background: #fbbf24; color: #451a03; }
+      li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 12px 0; border-bottom: 1px solid #e8edf4; color: var(--muted); }
+      .person { display: flex; min-width: 72px; flex: 1; flex-direction: column; gap: 2px; }
+      .person strong { overflow: hidden; color: #17243b; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+      .person small { font-size: 11px; }
+      .mini { display: grid; width: 44px; height: 44px; flex: 0 0 44px; place-items: center; padding: 0; border: 1px solid #e2e8f0; border-radius: 10px; background: #f0f4fa; color: #43536b; cursor: pointer; }
+      .mini.off, .mini.danger { border-color: #fecdd3; background: #fff1f2; color: #be123c; }
+      .hint { margin: 0; color: #526178; font-size: 12px; line-height: 1.6; }
+      .messages { display: flex; min-height: 100px; flex: 1; flex-direction: column; gap: 12px; overflow-y: auto; padding: 4px 0; }
+      .bubble { align-self: flex-start; max-width: 92%; padding: 12px 14px; border: 1px solid #dce6f7; border-radius: 14px 14px 14px 4px; background: #eef4ff; color: #17243b; }
+      .bubble p { margin: 0; font-size: 14px; overflow-wrap: anywhere; white-space: pre-wrap; }
+      .bubble time { display: block; margin-top: 5px; color: #526178; font-size: 11px; text-align: right; }
+      .empty { justify-content: center; margin: auto 0; padding: 24px 12px; color: #526178; font-size: 13px; text-align: center; }
+      .composer { display: flex; flex: 0 0 auto; gap: 8px; padding-top: 12px; border-top: 1px solid #e8edf4; }
+      .composer .field { min-width: 0; }
+      .composer .btn { width: 44px; flex: 0 0 44px; padding: 0; }
+      .notes { min-height: 140px; flex: 1; resize: none; line-height: 1.7; }
+      app-meeting-attachments { display: block; min-height: 0; flex: 1; overflow-y: auto; }
+      .dock { display: flex; flex: 0 0 auto; align-items: center; justify-content: center; flex-wrap: wrap; gap: 12px 20px; padding: 12px 8px 0; border-top: 1px solid #344158; }
+      .dock-group { display: flex; align-items: flex-start; gap: 4px; }
+      .dock-group.panels { padding-left: 16px; border-left: 1px solid #344158; }
+      .control { display: flex; width: 76px; min-height: 72px; flex: 0 0 76px; flex-direction: column; align-items: center; gap: 7px; padding: 4px 0; border: 0; border-radius: 12px; background: none; color: #fff; cursor: pointer; }
+      .control small { color: #d0daea; font-size: 10px; font-weight: 600; line-height: 1.3; text-align: center; }
+      .orb { position: relative; display: grid; width: 46px; height: 44px; place-items: center; border: 1px solid #43516a; border-radius: 12px; background: #28364d; transition: background 140ms ease; }
+      .orb app-meet-icon { width: 21px; height: 21px; }
+      .control:hover .orb { background: #40516d; border-color: #7284a0; }
+      .control.active .orb { border-color: #93c5fd; background: #2563eb; }
+      .control.off .orb { border-color: #a75263; background: #582b3a; color: #ffe4e6; }
+      .control.leave { margin-left: 8px; }
+      .control.leave .orb { border-color: #f87171; background: #dc2626; }
+      .control.leave:hover .orb { background: #b91c1c; }
+      .orb b { position: absolute; top: -7px; right: -7px; display: grid; min-width: 20px; height: 20px; place-items: center; padding: 0 4px; border: 2px solid #101827; border-radius: 99px; background: #bbf7d0; color: #14532d; font-size: 10px; }
+      .orb b.alert { background: #fde68a; color: #78350f; }
       .reaction-wrap { position: relative; display: flex; }
-      .reaction-menu { position: absolute; z-index: 5; bottom: calc(100% + 10px); left: 50%; display: flex; gap: 3px; padding: 5px; transform: translateX(-50%); border-radius: 11px; background: #fff; box-shadow: 0 14px 34px rgb(0 0 0 / 35%); }
-      .reaction-menu button { padding: 4px; border: 0; border-radius: 9px; background: none; font-size: 1.1rem; cursor: pointer; }
-      .reaction-menu button:hover { background: var(--navy-soft); }
-      .device { display: flex; flex-direction: column; gap: 3px; color: var(--ink-secondary); font-size: .68rem; font-weight: 700; }
-      .device select { width: 100%; height: 30px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--canvas); color: var(--ink); font: inherit; font-weight: 500; }
-      .settings { display: flex; flex-direction: column; gap: 9px; }
+      .reaction-menu { position: absolute; z-index: 20; bottom: calc(100% + 12px); left: 50%; display: flex; gap: 2px; padding: 6px; transform: translateX(-50%); border: 1px solid #e2e8f0; border-radius: 14px; background: #fff; box-shadow: 0 14px 34px rgb(0 0 0 / 35%); }
+      .reaction-menu button { width: 44px; height: 44px; padding: 0; border: 0; border-radius: 10px; background: none; font-size: 24px; cursor: pointer; }
+      .reaction-menu button:hover { background: #eaf1ff; }
+      .device { display: flex; flex-direction: column; gap: 6px; color: #43536b; font-size: 12px; font-weight: 650; }
+      .device select { width: 100%; min-width: 0; height: 44px; padding: 0 10px; border: 1px solid #cbd5e1; border-radius: 10px; background: #f8fafc; color: #17243b; font-size: 13px; font-weight: 400; }
+      .backdrop { position: fixed; z-index: 1400; inset: 0; display: grid; place-items: center; padding: 20px; overflow-y: auto; background: rgb(5 12 24 / 72%); backdrop-filter: blur(6px); }
+      .dialog { width: min(480px, 100%); max-height: calc(100dvh - 40px); overflow-y: auto; padding: 28px; border: 1px solid #d8e0eb; border-radius: 22px; background: #fff; color: #17243b; box-shadow: 0 32px 80px rgb(0 0 0 / 35%); }
+      .dialog h2 { margin: 8px 0 12px; font-size: 23px; letter-spacing: -.025em; line-height: 1.3; }
+      .dialog p { color: #526178; font-size: 14px; line-height: 1.65; }
+      .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 24px; }
+      .settings { display: flex; flex-direction: column; gap: 16px; }
       .settings h2, .settings .dialog-actions { margin-block: 0; }
-      .tile { animation: tile-in 260ms ease-out; }
-      @keyframes tile-in { from { opacity: 0; transform: scale(.96); } }
-      .toast { bottom: 78px; border: 1px solid rgb(255 255 255 / 14%); }
-
+      .toast { position: fixed; z-index: 1500; left: 50%; bottom: 118px; width: max-content; max-width: calc(100vw - 32px); padding: 12px 18px; transform: translateX(-50%); border: 1px solid #64748b; border-radius: 12px; background: #263650; color: #fff; box-shadow: 0 12px 32px rgb(0 0 0 / 30%); font-size: 13px; text-align: center; }
       dl { margin: 12px 0 0; }
-      dl div { display: flex; align-items: center; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border-subtle); font-size: .78rem; }
-      dt { width: 84px; }
+      dl div { display: flex; align-items: center; gap: 14px; padding: 9px 0; border-bottom: 1px solid #e8edf4; font-size: 13px; }
+      dt { width: 92px; flex: 0 0 92px; }
       dd { margin: 0; }
-      kbd { padding: 3px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--canvas); font-size: .68rem; }
-      @keyframes blink { 50% { opacity: .3; } }
-      @keyframes slide { from { opacity: 0; transform: translateX(16px); } }
+      kbd { padding: 4px 7px; border: 1px solid #cbd5e1; border-bottom-width: 2px; border-radius: 6px; background: #f8fafc; color: #43536b; font-size: 11px; }
+      @keyframes tile-in { from { opacity: 0; } }
+      @keyframes blink { 50% { opacity: .4; } }
+      @keyframes slide { from { opacity: 0; transform: translateX(8px); } }
       @keyframes rise { 0% { opacity: 0; transform: translate(-50%, 20px) scale(.6); } 20% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -90px) scale(1.2); } }
-
-      @media (prefers-reduced-motion: reduce) { .tile, .side, .reaction, .rec-pill span { animation-duration: 1ms; animation-iteration-count: 1; } }
-
-      @media (max-width: 1100px) {
-        .dock { display: flex; flex-wrap: wrap; justify-content: center; }
+      @media (max-width: 1200px) {
+        .room { padding: 12px; gap: 10px; }
         .head-btn .label { display: none; }
+        .side { width: 330px; flex-basis: 330px; }
+        .layout { gap: 12px; }
+        .dock { gap: 8px 12px; }
+        .control { width: 68px; flex-basis: 68px; }
+        .dock-group.panels { padding-left: 10px; }
       }
-      @media (max-width: 900px) {
-        .side { position: absolute; z-index: 10; inset: 0 0 0 auto; width: min(340px, 100%); box-shadow: 0 20px 50px rgb(0 0 0 / 45%); }
-        .lobby-inner { grid-template-columns: minmax(0, 1fr); max-width: 560px; gap: 14px; }
-        .lobby-card { padding: 20px; }
+      @media (max-width: 1000px) {
+        .side { position: absolute; z-index: 10; inset: 0 0 0 auto; width: min(360px, 100%); box-shadow: -16px 0 50px rgb(0 0 0 / 35%); }
+        .context-hint { display: none; }
+        .lobby-inner { gap: 20px; grid-template-columns: minmax(0, 1.2fr) minmax(300px, 1fr); }
+        .lobby-card { padding: 24px; }
+        .lobby-card h2 { font-size: 24px; }
+        .dock-group.panels { padding: 0; border: 0; }
+        .toast { bottom: 190px; }
       }
-      @media (max-width: 600px) {
-        .room { gap: 6px; padding: 6px; }
-        .timer, .head-btn.help { display: none; }
-        .head-btn { padding: 0 7px; }
-        h1 { font-size: .8rem; }
-        .grid.gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      @media (max-width: 720px) {
+        .room { gap: 8px; padding: 8px; padding-top: max(8px, env(safe-area-inset-top)); padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+        .room-header { flex-wrap: wrap; gap: 8px; }
+        .title { flex: 1 1 100%; gap: 10px; }
+        .head-actions { width: 100%; flex-wrap: wrap; gap: 6px; }
+        h1 { font-size: 16px; }
+        .title p { font-size: 11px; }
+        .head-btn { padding: 0 10px; }
+        .timer, .rec-pill { font-size: 11px; padding: 4px 7px; }
+        .head-actions .head-btn.help { display: none; }
+        .lobby { padding: 8px 0; }
+        .lobby-inner { max-width: 520px; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+        .preview { aspect-ratio: 16 / 9; min-height: 190px; border-radius: 18px; }
+        .preview-controls { bottom: 12px; }
+        .lobby-card { padding: 24px; border-radius: 18px; }
+        .grid { gap: 8px; }
+        .grid.gallery { grid-template-columns: repeat(min(var(--cols), 2), minmax(0, 1fr)); grid-auto-rows: minmax(150px, 1fr); }
         .grid.focused { display: flex; flex-direction: column; }
-        .grid.focused .tile { flex: 0 0 92px; }
-        .grid.focused .tile.pinned { flex: 0 0 60%; order: -1; }
-        .avatar.big { width: 44px; height: 44px; font-size: .8rem; }
-        .dock, .dock-group { gap: 4px; }
-        .dock-group.center { flex-wrap: wrap; justify-content: center; }
-        .control { width: 40px; }
-        .control small { display: none; }
-        .dock-group.panels { width: 100%; justify-content: center; }
-        .toast { bottom: 104px; }
+        .grid.focused .tile { flex: 0 0 125px; }
+        .grid.focused .tile.pinned { flex: 0 0 58%; min-height: 180px; order: -1; }
+        .tile { border-radius: 14px; }
+        .avatar.big { width: 60px; height: 60px; font-size: 22px; }
+        .placeholder { gap: 8px; }
+        .placeholder small { font-size: 11px; }
+        .caption { left: 6px; bottom: 6px; max-width: calc(100% - 12px); gap: 5px; padding: 5px 7px; font-size: 11px; }
+        .pin { top: 6px; right: 6px; }
+        .hand-badge { top: 6px; left: 6px; padding: 5px 6px; font-size: 10px; }
+        .share { min-height: 160px; }
+        .share span { top: auto; bottom: 8px; left: 8px; max-width: calc(100% - 16px); }
+        .share .btn { right: 8px; top: 8px; font-size: 12px; }
+        .grid.sharing { flex-basis: 112px; grid-auto-columns: 150px; }
+        .dock { display: flex; flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 4px; padding: 8px 0 0; }
+        .dock-group.center { width: 100%; flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: #64748b transparent; padding-bottom: 3px; }
+        .dock-group.panels { justify-content: center; }
+        .control { width: 68px; min-height: 67px; flex: 0 0 68px; gap: 5px; }
+        .control small { display: block; font-size: 10px; }
+        .control.leave { position: sticky; right: 0; margin-left: 4px; background: #101827; }
+        .reaction-menu { position: fixed; left: 50%; bottom: 170px; max-width: calc(100vw - 16px); }
+        .reaction-menu button { width: 42px; }
+        .toast { bottom: 174px; }
+        .backdrop { padding: 12px; }
+        .dialog { max-height: calc(100dvh - 24px); padding: 24px; }
+      }
+      @media (max-height: 560px) and (min-width: 721px) {
+        .room { gap: 6px; padding: 8px; }
+        .meeting-context { display: none; }
+        .dock { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; padding-top: 6px; }
+        .dock-group { flex: 0 0 auto; }
+        .control { min-height: 60px; }
+        .grid.gallery { grid-auto-rows: minmax(120px, 1fr); }
+        .lobby { padding: 0; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .room *, .room *::before, .room *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+        .reaction { transform: translateX(-50%); }
+      }
+
+      /* ===== Thème clair compact ===== */
+      .meeting-context[hidden] { display: none; }
+      :host { background: #f3f5f9; }
+      .room { --accent: #2f5bea; --ink: #172033; --muted: #5b667a; --border: #e2e7ef; --canvas: #f3f5f9; gap: 8px; padding: 8px 12px; background: var(--canvas); font-size: 13px; }
+      app-meet-icon { width: 17px; height: 17px; }
+      .room-header { min-height: 40px; color: var(--ink); }
+      h1 { font-size: 15px; }
+      .title p, .context-hint, .state-pill.is-muted { color: var(--muted); }
+      .state-pill { color: #157347; }
+      .state-pill.raised { color: #92600a; }
+      .head-btn { min-width: 32px; height: 32px; padding: 0 9px; border-color: var(--border); border-radius: 8px; background: #fff; color: var(--ink); }
+      .head-btn:hover { background: #eef2fb; border-color: #c5d0e6; }
+      .timer, .rec-pill { min-height: 28px; border-color: var(--border); background: #fff; }
+      .rec-pill { border-color: #f5c2c7; background: #fff1f2; color: #b4232f; }
+      .btn { min-height: 34px; padding: 6px 12px; border-radius: 8px; font-size: 12px; }
+      .join { min-height: 40px; }
+
+      .preview, .tile, .placeholder.lit { border-color: var(--border); background: #e8edf6; color: var(--muted); }
+      .preview { border-radius: 14px; }
+      .preview-controls { bottom: 12px; border-color: var(--border); background: rgb(255 255 255 / 92%); }
+      .round { width: 38px; height: 38px; border-color: var(--border); background: #fff; color: var(--ink); }
+      .round:hover { background: #eef2fb; }
+      .round.off { border-color: #f5c2c7; background: #fff1f2; color: #b4232f; }
+      .lobby-inner { width: min(960px, 100%); gap: 20px; }
+      .lobby-card { gap: 12px; padding: 22px; border-radius: 14px; box-shadow: 0 8px 28px rgb(23 32 51 / 8%); }
+      .lobby-card h2 { font-size: 21px; }
+
+      .layout { gap: 8px; }
+      .tile { border-width: 1px; border-radius: 10px; }
+      .tile.pinned { border-color: var(--accent); }
+      .tile.speaking { border-color: #1f9d55; box-shadow: inset 0 0 0 2px #1f9d55; }
+      .avatar { width: 32px; height: 32px; }
+      .avatar.big { width: 64px; height: 64px; font-size: 21px; background: #dbe4fb; border-color: #c3d1f7; color: #23408f; box-shadow: none; }
+      .caption { left: 6px; bottom: 6px; padding: 4px 8px; border-color: var(--border); background: rgb(255 255 255 / 94%); color: var(--ink); font-size: 11px; }
+      .caption.muted app-meet-icon { color: #d92d3a; }
+      .pin { top: 6px; right: 6px; width: 30px; height: 30px; border-color: var(--border); background: #fff; color: var(--ink); opacity: 0; }
+      .pin.active { background: var(--accent); color: #fff; }
+      @media (hover: none) { .pin { opacity: 1; } }
+
+      /* Partage d’écran : contenu au centre, participants en colonne réduite */
+      .stage { position: relative; gap: 8px; }
+      .share { border-color: var(--border); border-radius: 10px; background: #e8edf6; }
+      .share span { left: 8px; top: 8px; background: rgb(255 255 255 / 94%); color: var(--ink); }
+      .share .btn { right: 8px; top: 8px; }
+      .stage.presenting { flex-direction: row; }
+      .stage.presenting > .grid { display: flex; flex: 0 0 168px; flex-direction: column; overflow: auto; }
+      .stage.presenting > .grid .tile { flex: 0 0 104px; }
+      .stage.presenting > .grid .avatar.big { width: 40px; height: 40px; font-size: 14px; }
+
+      /* Panneau latéral */
+      .side { width: min(320px, 100%); flex-basis: 320px; border-color: var(--border); border-radius: 12px; box-shadow: 0 6px 24px rgb(23 32 51 / 7%); }
+      .side-head { gap: 4px; padding: 0 6px; }
+      .tabs { gap: 0; padding: 0; background: none; }
+      .tabs button { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 48px; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); font-size: 10px; }
+      .tabs button.active { border-bottom-color: var(--accent); background: none; color: var(--accent); box-shadow: none; }
+      .side-close { width: 30px; height: 30px; flex-basis: 30px; background: none; }
+      .panel { gap: 10px; padding: 10px; }
+      .field, .device select { min-height: 34px; height: 34px; padding: 6px 10px; border-color: var(--border); border-radius: 8px; background: #fff; font-size: 13px; }
+      .field.notes { height: auto; }
+      li { gap: 4px; padding: 7px 4px; }
+      .mini { width: 30px; height: 30px; flex-basis: 30px; border-color: transparent; border-radius: 7px; background: #f3f5f9; }
+      .bubble { padding: 8px 10px; border: 0; background: #eef2fd; }
+      .composer .btn { width: 34px; flex-basis: 34px; }
+
+      /* Barre de commandes : icônes compactes, libellés en infobulle et pour lecteurs d’écran */
+      .dock { align-self: center; max-width: 100%; gap: 8px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 14px; background: #fff; box-shadow: 0 6px 20px rgb(23 32 51 / 8%); }
+      .dock-group.panels { padding-left: 8px; border-left: 1px solid var(--border); }
+      .control, .control.leave { position: relative; width: 38px; min-height: 36px; flex: 0 0 38px; justify-content: center; gap: 0; padding: 0; color: var(--ink); }
+      .control small { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+      .orb { width: 36px; height: 34px; border-color: transparent; border-radius: 9px; background: #f1f4f9; }
+      .orb app-meet-icon { width: 17px; height: 17px; }
+      .control:hover .orb { border-color: #c5d0e6; background: #e7ecf6; }
+      .control.active .orb { border-color: var(--accent); background: var(--accent); color: #fff; }
+      .control.off .orb { border-color: #f5c2c7; background: #fff1f2; color: #b4232f; }
+      .control.leave { width: auto; flex-basis: auto; margin-left: 4px; background: #fff; }
+      .control.leave .orb { display: flex; width: 44px; border-color: #d92d3a; background: #d92d3a; color: #fff; }
+      .control.leave:hover .orb { background: #b4232f; }
+      .orb b { border-color: #fff; min-width: 17px; height: 17px; top: -6px; right: -6px; }
+      .reaction-menu button { width: 34px; height: 34px; font-size: 19px; }
+      .backdrop { background: rgb(23 32 51 / 35%); }
+      .dialog { padding: 20px; border-radius: 14px; }
+      .dialog h2 { font-size: 18px; }
+      .toast { bottom: 76px; border-color: var(--border); background: #fff; color: var(--ink); box-shadow: 0 8px 24px rgb(23 32 51 / 16%); }
+
+      @media (max-width: 720px) {
+        .stage.presenting { flex-direction: column; }
+        .stage.presenting > .grid { flex: 0 0 90px; flex-direction: row; }
+        .stage.presenting > .grid .tile { flex: 0 0 130px; min-height: 0; order: 0; }
+        .dock { align-self: stretch; padding: 5px; }
+        .dock-group.panels { padding: 0; border: 0; }
+        .toast { bottom: 120px; }
+        .reaction-menu { bottom: 110px; }
+      }
+      /* Panneau latéral : finitions */
+      .room { font-size: 12px; }
+      h1 { font-size: 14px; }
+      .title p, .state-pill, .context-hint, .head-btn, .timer, .rec-pill { font-size: 11px; }
+      .side { width: min(296px, 100%); flex-basis: 296px; background: #fbfcfe; font-size: 12px; }
+      .side-head { padding: 6px; background: #fff; }
+      .tabs { gap: 2px; padding: 2px; border-radius: 9px; background: #f1f4f9; }
+      .tabs button { min-height: 40px; gap: 1px; border: 0; border-radius: 7px; font-size: 9.5px; }
+      .tabs button.active { background: #fff; box-shadow: 0 1px 3px rgb(23 32 51 / 12%); }
+      .tabs app-meet-icon { width: 14px; height: 14px; }
+      .tabs .count { position: absolute; margin: -2px 0 0 18px; font-size: 8px; }
+      .panel { gap: 8px; padding: 8px; }
+      .panel .field { font-size: 12px; }
+      .panel .field.notes { line-height: 1.55; }
+      .row { gap: 4px; }
+      .row .btn { min-height: 28px; padding: 4px 6px; font-size: 10.5px; }
+      .hint { font-size: 10.5px; line-height: 1.45; }
+      .panel ul { display: flex; flex-direction: column; gap: 4px; }
+      .panel li { padding: 6px; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
+      .panel .avatar { width: 26px; height: 26px; font-size: 10px; }
+      .panel .avatar i { width: 8px; height: 8px; }
+      .person strong { font-size: 12px; }
+      .person small { font-size: 10px; }
+      .mini { width: 26px; height: 26px; flex-basis: 26px; }
+      .mini app-meet-icon, .panel li > app-meet-icon { width: 13px; height: 13px; }
+      .bubble { padding: 6px 9px; }
+      .bubble p, .empty { font-size: 12px; }
+      .bubble time { margin-top: 2px; font-size: 9.5px; }
+      .control.leave .orb { align-items: center; justify-content: center; padding: 0; line-height: 0; }
+      .placeholder strong { max-width: 90%; overflow: hidden; color: var(--ink); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+      .stage.presenting .placeholder { gap: 4px; }
+      .stage.presenting .placeholder strong { font-size: 10px; }
+
+      /* ===== Raffinement : typographie et finitions ===== */
+      .room {
+        --font-ui: 'Figtree', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+        --font-title: 'Bricolage Grotesque', var(--font-ui);
+        font-family: var(--font-ui); font-size: 13.5px; line-height: 1.55; -webkit-font-smoothing: antialiased;
+      }
+      .room h1, .room h2, .room h3 { font-family: var(--font-title); font-weight: 700; letter-spacing: -.012em; }
+      .room h1 { font-size: 17px; line-height: 1.25; }
+      .room .lobby-card h2 { font-size: 24px; }
+      .room .dialog h2 { font-size: 20px; }
+      .dialog { border: 1px solid var(--border); border-radius: 16px; box-shadow: 0 24px 60px rgb(23 32 51 / 22%); }
+      .dialog p { max-width: 60ch; color: var(--muted); }
+      .kicker { font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; }
+      .title p { font-size: 12.5px; }
+      .head-btn, .btn { font-weight: 600; transition: background-color 140ms ease, border-color 140ms ease; }
+      .timer, .rec-pill, .caption, .count { font-variant-numeric: tabular-nums; }
+      .rec-pill { font-weight: 700; }
+      .room .tabs button { font-size: 11.5px; font-weight: 600; }
+      .room .tabs .count { font-size: 10px; }
+      .room .person strong, .room .placeholder strong { font-size: 13px; font-weight: 600; }
+      .room .person small, .room .bubble time { font-size: 11px; }
+      .room .hint, .room .row .btn { font-size: 11.5px; }
+      .room .bubble p, .room .empty, .room .panel .field { font-size: 13px; }
+      .room .caption { font-size: 12px; font-weight: 600; border-radius: 7px; }
+      .room .panel li { border-radius: 10px; padding: 7px 8px; }
+      .tile { border-radius: 12px; }
+      .avatar, .avatar.big { font-family: var(--font-title); font-weight: 700; }
+      .dock { border-radius: 16px; }
+      .orb { border-radius: 10px; }
+
+      /* Liste des participants repliable, avec sa ligne de séparation */
+      .stage.presenting > .grid {
+        flex: 0 0 182px; min-width: 0; padding-left: 10px; overflow-x: hidden; border-left: 1px solid #c5cfe0;
+        transition: flex-basis 320ms ease, padding 320ms ease;
+      }
+      .stage.presenting > .grid .tile { width: 164px; transition: opacity 220ms ease, transform 320ms ease, visibility 320ms; }
+      .stage.presenting.no-strip > .grid { flex-basis: 12px; padding-left: 0; overflow: hidden; }
+      .stage.presenting.no-strip > .grid .tile { visibility: hidden; opacity: 0; transform: translateX(32px); }
+
+      .stage.presenting { gap: 14px; }
+      .stage.presenting > .grid .placeholder strong { display: none; }
+
+      /* Bouton replier / déplier : posé sur la ligne, il la suit pendant la transition */
+      .strip-toggle { position: absolute; z-index: 3; top: 50%; right: 169px; display: grid; width: 24px; height: 48px; place-items: center; padding: 0; transform: translateY(-50%); border: 1px solid #c5cfe0; border-radius: 12px; background: #fff; color: var(--ink); box-shadow: 0 2px 8px rgb(23 32 51 / 18%); cursor: pointer; transition: right 320ms ease, bottom 320ms ease, background-color 140ms ease; }
+      .strip-toggle:hover { background: #e7ecf6; }
+      .strip-toggle svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; transition: transform 320ms ease; }
+      .stage.no-strip > .strip-toggle { right: 0; }
+      .stage.no-strip > .strip-toggle svg { transform: rotate(180deg); }
+
+      /* Infobulles de la barre de commandes */
+      @media (hover: hover) and (min-width: 721px) {
+        .dock { overflow: visible; }
+        .control:hover small, .control:focus-visible small {
+          z-index: 30; bottom: calc(100% + 12px); left: 50%; width: max-content; height: auto; overflow: visible;
+          padding: 5px 9px; transform: translateX(-50%); clip-path: none; border-radius: 7px; background: #172033; color: #fff;
+          box-shadow: 0 6px 16px rgb(23 32 51 / 25%); font-size: 11.5px; pointer-events: none;
+        }
+        .control small[data-key]::after { content: ' (' attr(data-key) ')'; }
+        .reaction-wrap .control[aria-expanded="true"] small { display: none; }
+      }
+
+      @media (max-width: 720px) {
+        .stage.presenting > .grid { flex-basis: 102px; padding: 12px 0 0; overflow-x: auto; overflow-y: hidden; border-left: 0; border-top: 1px solid #c5cfe0; }
+        .stage.presenting > .grid .tile { width: auto; }
+        .stage.presenting.no-strip > .grid { flex-basis: 12px; padding: 0; }
+        .stage.presenting.no-strip > .grid .tile { transform: translateY(32px); }
+        .strip-toggle, .stage.no-strip > .strip-toggle { top: auto; right: auto; left: 50%; width: 48px; height: 24px; transform: translateX(-50%); }
+        .strip-toggle { bottom: 90px; }
+        .stage.no-strip > .strip-toggle { bottom: 0; }
+        .strip-toggle svg { transform: rotate(90deg); }
+        .stage.no-strip > .strip-toggle svg { transform: rotate(-90deg); }
       }
     `,
   ],
@@ -625,6 +971,10 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
   readonly remoteStreams = this.roomSync.remoteStreams;
   readonly remoteScreenStream = this.roomSync.remoteScreenStream;
   readonly handUp = signal(false);
+  readonly sharedBoard = this.roomSync.sharedBoard;
+  private readonly boardStop = effect(() => {
+    if (!this.whiteboardOpen()) untracked(() => this.roomSync.shareBoard(null));
+  });
   readonly participants = computed<Participant[]>(() => [
     {
       id: this.roomSync.myId || 'local',
@@ -659,7 +1009,7 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
   readonly liveCameras = computed(() => this.roomSync.participants().filter((g) => g.cameraOn).length);
   readonly handCount = computed(() => this.participants().filter((p) => p.handUp).length);
   readonly layoutMode = computed(() => {
-    if (this.screenStream()) return 'sharing';
+    if (this.presenting()) return 'sharing';
     return this.pinnedId() && this.participants().length > 1 ? 'focused' : 'gallery';
   });
   readonly columns = computed(() => {
@@ -669,12 +1019,74 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
 
   readonly panel = signal<Panel | null>(window.innerWidth > 900 ? 'people' : null);
   readonly fullscreen = signal(false);
+  readonly presenting = computed(() => !!this.screenStream() || !!this.liveRemoteScreen());
+  readonly confirmStopShare = signal(false);
+  /** Écran distant réellement actif : évite de garder la dernière image après l’arrêt du partage. */
+  readonly liveRemoteScreen = signal<MediaStream | null>(null);
+  private readonly watchRemoteScreen = effect((onCleanup) => {
+    const stream = this.remoteScreenStream();
+    const track = stream?.getVideoTracks()[0];
+    const update = () =>
+      this.liveRemoteScreen.set(stream && track && track.readyState === 'live' && !track.muted ? stream : null);
+    const events = ['mute', 'unmute', 'ended'];
+    events.forEach((name) => track?.addEventListener(name, update));
+    untracked(update);
+    onCleanup(() => events.forEach((name) => track?.removeEventListener(name, update)));
+  });
+  readonly showStrip = signal(true);
+  private panelBeforeShare: Panel | null = null;
+  /** Au début d’un partage : ferme le panneau pour libérer l’écran, puis le restaure à la fin. */
+  private readonly shareFocus = effect(() => {
+    const on = this.presenting();
+    untracked(() => {
+      if (on) {
+        this.panelBeforeShare = this.panel();
+        this.panel.set(null);
+        this.showStrip.set(true);
+        this.pinnedId.set(null);
+        this.whiteboardOpen.set(false);
+      } else if (this.panelBeforeShare) {
+        if (!this.panel()) this.panel.set(this.panelBeforeShare);
+        this.panelBeforeShare = null;
+      }
+    });
+  });
   readonly startFullscreen = signal(true);
   readonly pinnedId = signal<string | null>(null);
   readonly whiteboardOpen = signal(false);
   readonly reactionsOpen = signal(false);
   readonly reaction = signal('');
   readonly messages = this.roomSync.messages;
+  readonly chatMessages = this.messages;
+  /** Enregistrement lancé par un autre participant (état tenu par le serveur). */
+  readonly remoteRec = computed(() => {
+    const by = this.roomSync.participants().find((g) => g.recording);
+    if (!by) return null;
+    const start = by.recordingSince ?? Date.now();
+    const since = new Date(start).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    return { start, since, by: by.name };
+  });
+  readonly remoteRecSeconds = computed(() => {
+    this.seconds(); // actualisé par l’horloge de la salle
+    const rec = this.remoteRec();
+    return rec ? Math.max(0, Math.floor((Date.now() - rec.start) / 1000)) : 0;
+  });
+  private wasRemoteRec = false;
+  private readonly recNotice = effect(() => {
+    const on = !!this.remoteRec();
+    untracked(() => {
+      if (on !== this.wasRemoteRec) this.notify(on ? 'Cette réunion est enregistrée.' : 'L’enregistrement est arrêté.');
+      this.wasRemoteRec = on;
+    });
+  });
+  private readonly recAnnounce = effect(() => {
+    const recording = this.recording();
+    untracked(() => { if (this.joined()) this.roomSync.updateState({ recording }); });
+  });
+  readonly recordingOffer = this.roomSync.recordingOffer;
+  readonly recordingProgress = this.roomSync.recordingProgress;
+  declineRecording(): void { this.roomSync.declineRecording(); }
+  acceptRecording(): void { this.roomSync.acceptRecording(); }
   readonly draft = signal('');
   readonly notes = signal('');
   readonly notesStatus = signal('Sauvegarde automatique sur cet appareil.');
@@ -699,9 +1111,10 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     { key: 'M', label: 'Activer ou couper le micro' },
     { key: 'V', label: 'Activer ou couper la caméra' },
     { key: 'S', label: 'Partager l’écran' },
-    { key: 'W', label: 'Ouvrir le tableau blanc (enseignant et manager)' },
+    { key: 'W', label: 'Ouvrir le tableau blanc (enseignant, manager et admin)' },
     { key: 'H', label: 'Lever ou baisser la main' },
     { key: 'F', label: 'Plein écran' },
+    { key: 'O', label: 'Masquer les participants pendant un partage' },
     { key: 'P / C / N / J', label: 'Membres, messages, notes ou fichiers' },
     { key: 'Échap', label: 'Fermer le panneau' },
     { key: 'Maj', label: 'Formes régulières sur le tableau' },
@@ -754,10 +1167,6 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.notes.set(readStorage(this.notesKey) ?? '');
-    this.roomSync.connect(this.meeting.id, false, false);
-    this.syncLocalStreams();
-    // Charger les pièces jointes existantes et s'abonner aux mises à jour temps réel
-    void this.attachments.loadForMeeting(this.meeting.id);
     // Surveiller les commandes de modération reçues
     this.moderationTimer = setInterval(() => {
       const event = this.roomSync.moderationEvent();
@@ -765,16 +1174,17 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
       this.roomSync.moderationEvent.set(null);
       switch (event.action) {
         case 'disable-mic':
-          if (this.micStream()) this.stopMic();
+          this.revoked.mic++;
+          if (this.micStream()) void this.toggleMic();
           this.notify('Votre micro a été coupé par un modérateur.');
           break;
         case 'disable-camera':
-          this.stopStream(this.cameraStream());
-          this.cameraStream.set(null);
+          this.revoked.camera++;
+          if (this.cameraStream()) void this.toggleCamera();
           this.notify('Votre caméra a été coupée par un modérateur.');
           break;
         case 'lower-hand':
-          this.handUp.set(false);
+          if (this.handUp()) this.toggleHand();
           break;
         case 'remove':
           this.leave();
@@ -801,7 +1211,8 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
   onKey(event: KeyboardEvent): void {
     if (event.key === 'Escape') {
       // Ferme d’abord la fenêtre ou le menu ouvert, puis le panneau latéral.
-      if (this.showHelp() || this.confirmLeave() || this.reactionsOpen() || this.showSettings() || this.removal()) {
+      if (this.showHelp() || this.confirmLeave() || this.reactionsOpen() || this.showSettings() || this.removal() || this.confirmStopShare()) {
+        this.confirmStopShare.set(false);
         this.removal.set(null);
         this.showSettings.set(false);
         this.showHelp.set(false);
@@ -829,6 +1240,7 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
       case 's': void this.toggleScreen(); break;
       case 'w': this.toggleWhiteboard(); break;
       case 'h': this.toggleHand(); break;
+      case 'o': if (this.presenting()) this.showStrip.set(!this.showStrip()); break;
       case 'p': this.togglePanel('people'); break;
       case 'c': this.togglePanel('chat'); break;
       case 'n': this.togglePanel('notes'); break;
@@ -896,6 +1308,8 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     // Rejoindre la room WebSocket avec l'état initial
     this.roomSync.connect(this.meeting.id, !!this.cameraStream(), !!this.micStream());
     this.syncLocalStreams();
+    // après connect() : les écouteurs sont posés sur le bon socket
+    void this.attachments.loadForMeeting(this.meeting.id);
     const start = Date.now();
     this.clockTimer = setInterval(() => {
       this.seconds.set(Math.floor((Date.now() - start) / 1000));
@@ -944,7 +1358,7 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
   async toggleScreen(): Promise<void> {
     const active = this.screenStream();
     if (active) {
-      this.stopScreen();
+      this.confirmStopShare.set(true);
       return;
     }
     const stream = await this.request('screen', () => navigator.mediaDevices.getDisplayMedia({ video: { width: { ideal: 2560 }, height: { ideal: 1440 }, frameRate: { ideal: 30 } } }));
@@ -962,9 +1376,13 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     this.whiteboardOpen.update((open) => !open);
   }
 
+  shareBoard(image: string): void {
+    if (this.whiteboardOpen() && this.canModerate()) this.roomSync.shareBoard(image);
+  }
+
   toggleHand(): void {
     this.handUp.update((up) => !up);
-    this.roomSync.updateState({ handUp: !this.handUp() });
+    this.roomSync.updateState({ handUp: this.handUp() });
   }
 
   togglePinned(id: string): void {
@@ -1000,7 +1418,7 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
 
   lowerHands(): void {
     if (!this.canModerate()) return;
-    this.handUp.set(false);
+    if (this.handUp()) this.toggleHand();
     this.roomSync.participants().filter((g) => g.handUp).forEach((g) => this.lowerHand(g.socketId));
   }
 
@@ -1142,7 +1560,7 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
       const chunks: Blob[] = [];
       const recorder = new MediaRecorder(stream, {
         ...(mimeType ? { mimeType } : {}),
-        videoBitsPerSecond: 12_000_000,
+        videoBitsPerSecond: 4_000_000, // fichier plus léger à transférer
         audioBitsPerSecond: 192_000,
       });
       const fileBase = safeFileName(this.meeting.title) + '-enregistrement';
@@ -1164,6 +1582,7 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
         setTimeout(() => URL.revokeObjectURL(url), 1000);
         // Upload sur S3
         const file = new File([blob], fileName, { type });
+        if (!this.destroyed) this.roomSync.offerRecording(file);
         const durationSec = Math.round((Date.now() - this.recStartedAt) / 1000);
         void this.recordingsSvc.upload(file, this.meeting.title, this.meeting.meetingId, durationSec)
           .then(() => { if (!this.destroyed) this.notify('Enregistrement sauvegardé sur AWS S3.'); })
@@ -1435,13 +1854,13 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
   }
 
   async copyInvite(): Promise<void> {
-    const m = this.meeting;
-    const text = [m.title, 'Identifiant : ' + (m.meetingId ?? '—'), this.canModerate() && m.password ? 'Mot de passe : ' + m.password : '']
+    const { meetingId, password } = this.meeting;
+    const text = ['Identifiant : ' + (meetingId ?? '—'), password ? 'Mot de passe : ' + password : '']
       .filter(Boolean)
       .join('\n');
     try {
       await navigator.clipboard.writeText(text);
-      this.notify('Invitation copiée.');
+      this.notify(password ? 'Identifiant et mot de passe copiés.' : 'Identifiant copié (mot de passe indisponible).');
     } catch {
       this.notify('Copie impossible dans ce navigateur.');
     }
@@ -1534,11 +1953,16 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     stream?.getTracks().forEach((track) => track.stop());
   }
 
+  confirmStop(): void {
+    this.stopScreen();
+  }
+
   private stopScreen(): void {
     const stream = this.screenStream();
     if (!stream) return;
     this.stopStream(stream);
     this.screenStream.set(null);
+    this.confirmStopShare.set(false);
     this.syncLocalStreams();
   }
 
@@ -1550,7 +1974,7 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     if (cam) streams.push(cam);
     if (mic) streams.push(mic);
     if (screen) streams.push(screen);
-    this.roomSync.setLocalStreams(streams);
+    this.roomSync.setLocalStreams(streams, screen);
   }
 
   private stopMic(): void {

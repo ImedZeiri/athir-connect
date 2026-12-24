@@ -233,6 +233,21 @@ export class AttachmentThumbComponent implements OnChanges {
       .no-preview { display: grid; justify-items: center; gap: 8px; color: var(--muted); font-size: .74rem; }
       .no-preview app-meet-icon { width: 34px; height: 34px; }
       @keyframes item-in { from { opacity: 0; transform: translateY(5px); } }
+      /* Thème clair compact */
+      :host { --accent: #2f5bea; --surface: #fff; --canvas: #f3f5f9; --border: #e2e7ef; --muted: #5b667a; --navy: #2f5bea; --navy-soft: #eef2fd; color: #172033; }
+      .kicker { display: none; }
+      .head .btn { min-height: 30px; padding: 4px 10px; }
+      .title strong { font-size: 13px; }
+      .filters button { font-size: 11px; }
+      .item { grid-template-columns: 36px minmax(0, 1fr) auto; padding: 6px; }
+      .item:hover { box-shadow: none; background: #f8faff; }
+      .thumb { width: 36px; height: 36px; }
+      .info strong { font-size: 12px; }
+      .info small, .hint { font-size: 11px; }
+      .icon { width: 28px; height: 28px; }
+      .dialog .kicker { display: block; }
+      .head .btn, .title strong, .info strong { font-size: 11px; }
+      .filters button, .info small, .hint, .empty p { font-size: 10px; }
     `,
   ],
 })

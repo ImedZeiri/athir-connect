@@ -58,7 +58,7 @@ export class MeetingAttachmentsService {
   async add(
     meetingId: string,
     blob: Blob,
-    options: { name: string; kind: AttachmentKind; author: string; id?: string },
+    options: { name: string; kind: AttachmentKind; author: string },
   ): Promise<MeetingAttachment> {
     if (blob.size > MAX_ATTACHMENT_BYTES) {
       throw new Error('« ' + options.name + ' » dépasse 25 Mo.');
@@ -75,6 +75,12 @@ export class MeetingAttachmentsService {
     this.items.update(list => [att, ...list.filter(a => a.id !== att.id)]);
     // Notifier les autres participants
     this.roomSync.emitAttachmentAdded(meetingId, att);
+    // Nouvelle version : retirer les anciennes du même nom et du même auteur
+    const previous = this.forMeeting(meetingId).filter(a =>
+      a.id !== att.id && a.name === att.name && a.kind === att.kind && a.author === att.author);
+    for (const old of previous) {
+      await this.remove(old.id).catch(e => console.warn('[attachments] ancienne version conservée', e));
+    }
     return att;
   }
 

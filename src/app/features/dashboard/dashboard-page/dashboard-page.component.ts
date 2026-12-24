@@ -651,7 +651,11 @@ type StudentFilter = 'all' | 'active' | 'pending' | 'done';
 export class DashboardPageComponent {
   readonly auth = inject(AuthService);
   readonly user = this.auth.currentUser;
-  readonly role = this.auth.role;
+  /** Le super admin voit le tableau de bord du manager. */
+  readonly role = computed(() => {
+    const role = this.auth.role();
+    return role === 'super_admin' ? 'manager' : role;
+  });
   private readonly router = inject(Router);
   private readonly meetingsService = inject(MeetingsService);
 
@@ -694,8 +698,10 @@ export class DashboardPageComponent {
       student: 'Espace Étudiant',
       teacher: 'Espace Enseignant',
       manager: 'Espace Manager',
+      super_admin: 'Espace Super admin',
     };
-    return map[this.role() ?? ''] ?? '';
+    // libellé d'après le vrai rôle
+    return map[this.auth.role() ?? ''] ?? '';
   }
 
   currentFocus(): string {

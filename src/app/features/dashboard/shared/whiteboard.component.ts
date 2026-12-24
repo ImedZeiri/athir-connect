@@ -333,6 +333,8 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
   @Input({ required: true }) meetingId!: string;
   @Input() meetingTitle = 'reunion';
   @Output() closed = new EventEmitter<void>();
+  /** Image de la page affichée, à diffuser aux participants. */
+  @Output() shared = new EventEmitter<string>();
 
   @ViewChild('canvas', { static: true }) private canvasRef!: ElementRef<HTMLCanvasElement>;
   @ViewChild('surface', { static: true }) private surfaceRef!: ElementRef<HTMLElement>;
@@ -427,6 +429,7 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
     // Écouteur non passif : nécessaire pour intercepter Ctrl + molette (zoom) sans zoomer la page.
     this.surfaceRef.nativeElement.addEventListener('wheel', this.wheelHandler, { passive: false });
     this.layout();
+    this.publish();
   }
 
   ngOnDestroy(): void {
@@ -769,8 +772,8 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
 
   /**
    * Joint une copie PNG de la page aux pièces jointes de la réunion, puis l’efface.
-   * L’image est capturée AVANT l’effacement et reçoit un identifiant unique (« wbs- »), distinct des
-   * pages synchronisées automatiquement (« wb- ») : la synchronisation qui suit l’effacement ne la supprime donc pas.
+   * L’image est capturée AVANT l’effacement et reçoit un nom horodaté, distinct des
+   * pages synchronisées automatiquement : la synchronisation qui suit l’effacement ne la supprime donc pas.
    * En cas d’échec, la page n’est pas effacée.
    */
   async saveAndClear(): Promise<void> {
@@ -781,9 +784,8 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
     try {
       const png = dataUrlToBlob(this.snapshot(this.shapes(), 2400));
       const stamp = new Date();
-      const time = String(stamp.getHours()).padStart(2, '0') + 'h' + String(stamp.getMinutes()).padStart(2, '0');
+      const time = String(stamp.getHours()).padStart(2, '0') + 'h' + String(stamp.getMinutes()).padStart(2, '0') + 'm' + String(stamp.getSeconds()).padStart(2, '0');
       await this.attachments.add(this.meetingId, png, {
-        id: 'wbs-' + this.meetingId + '-' + Date.now().toString(36),
         name: safeFileName(this.meetingTitle) + '-tableau-page-' + page + '-' + time + '.png',
         kind: 'whiteboard',
         author: this.auth.currentUser()?.name || 'Participant',
@@ -829,6 +831,7 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
     this.selectedId.set(null);
     this.pageIndex.set(index);
     this.render();
+    this.publish();
   }
 
   exportPng(): void {
@@ -845,10 +848,16 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
   /**
    * Joint automatiquement chaque page non vide (PNG) aux pièces jointes de la réunion.
    * Appelée à l’ouverture puis après chaque modification (via la sauvegarde différée).
-   * L’identifiant est stable par page : l’image est remplacée, jamais dupliquée.
+   * Le nom est stable par page : le service retire l’ancienne version après l’ajout de la nouvelle.
    */
   private attachToMeeting(): void {
     this.attachChain = this.attachChain.then(() => this.syncAttachments());
+  }
+
+  /** Images du tableau créées par l’utilisateur courant : on ne supprime jamais celles d’un autre. */
+  private myBoardFiles() {
+    const me = this.auth.currentUser()?.name || 'Participant';
+    return this.attachments.forMeeting(this.meetingId).filter((item) => item.kind === 'whiteboard' && item.author === me);
   }
 
   private async syncAttachments(): Promise<void> {
@@ -858,29 +867,26 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
     const author = this.auth.currentUser()?.name || 'Participant';
     try {
       for (let i = 0; i < pages.length; i++) {
-        const id = 'wb-' + this.meetingId + '-p' + (i + 1);
+        const name = base + '-page-' + (i + 1) + '.png';
         const done = this.attached.get(i);
         if (!pages[i].length) {
           // Page vidée : on retire l’ancienne image.
-          if (this.attachments.items().some((item) => item.id === id)) await this.attachments.remove(id);
+          for (const old of this.myBoardFiles().filter((item) => item.name === name)) await this.attachments.remove(old.id);
           this.attached.delete(i);
           continue;
         }
         if (done && done.shapes === pages[i] && done.sig === sig) continue;
         await this.attachments.add(this.meetingId, dataUrlToBlob(this.snapshot(pages[i], 2400)), {
-          id,
-          name: base + '-page-' + (i + 1) + '.png',
+          name,
           kind: 'whiteboard',
           author,
         });
         this.attached.set(i, { shapes: pages[i], sig });
       }
       // Pages supprimées : on retire les images en trop.
-      for (const item of this.attachments.forMeeting(this.meetingId)) {
-        const match = /^wb-.+-p(\d+)$/.exec(item.id);
-        if (item.kind === 'whiteboard' && item.id.startsWith('wb-' + this.meetingId + '-p') && match && Number(match[1]) > pages.length) {
-          await this.attachments.remove(item.id);
-        }
+      for (const item of this.myBoardFiles()) {
+        const match = item.name.startsWith(base + '-page-') && /-page-(\d+)\.png$/.exec(item.name);
+        if (match && Number(match[1]) > pages.length) await this.attachments.remove(item.id);
       }
       this.status.set('Enregistré et joint à la réunion.');
     } catch (error) {
@@ -1332,6 +1338,10 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
     }
   }
 
+  private publish(): void {
+    try { this.shared.emit(this.snapshot(this.shapes(), 1600)); } catch { /* canvas indisponible */ }
+  }
+
   private queueSave(): void {
     if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => this.save(), 400);
@@ -1359,6 +1369,7 @@ export class WhiteboardComponent implements OnInit, AfterViewInit, OnDestroy {
     }
     this.status.set(saved ? 'Sauvegardé sur cet appareil.' : 'Sauvegarde incomplète : exportez en PNG par sécurité.');
     this.attachToMeeting();
+    this.publish();
   }
 
   private newId(): string {

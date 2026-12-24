@@ -11,6 +11,9 @@ export interface RemoteParticipant {
   cameraOn: boolean;
   micOn: boolean;
   handUp: boolean;
+  screenStreamId?: string | null;
+  recording?: boolean;
+  recordingSince?: number | null;
 }
 
 export interface RoomMessage {
@@ -20,6 +23,8 @@ export interface RoomMessage {
   text: string;
   time: string;
 }
+
+export interface RecordingOffer { from: string; name: string; size: number; type: string; }
 
 export type ModerationEvent = { action: 'disable-mic' | 'disable-camera' | 'lower-hand' | 'remove' };
 
@@ -33,6 +38,7 @@ interface PeerEntry {
   polite: boolean;       // true = accepte d'être rollback si collision
   makingOffer: boolean;
   ignoreOffer: boolean;
+  tracks: Map<string, { track: MediaStreamTrack; streamId: string }>;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -48,12 +54,22 @@ export class RoomSyncService {
   readonly moderationEvent = signal<ModerationEvent | null>(null);
   readonly remoteStreams = signal<Map<string, MediaStream>>(new Map());
   readonly remoteScreenStream = signal<MediaStream | null>(null);
+  /** Image (data URL) du tableau blanc partagé par un autre participant. */
+  readonly sharedBoard = signal<string | null>(null);
 
   private localStreams: MediaStream[] = [];
+  private localState: Record<string, unknown> = {};
+
+  /** Enregistrement proposé par la personne qui enregistrait. */
+  readonly recordingOffer = signal<RecordingOffer | null>(null);
+  /** Progression du téléchargement en % (null = aucun transfert). */
+  readonly recordingProgress = signal<number | null>(null);
+  private sharedFile: Blob | null = null;
 
   connect(meetingId: string, cameraOn: boolean, micOn: boolean): void {
     this.disconnect();
     const token = this.auth.getToken();
+    this.localState = { cameraOn, micOn };
 
     this.socket = io('http://localhost:3000/room', {
       auth: { token },
@@ -62,30 +78,30 @@ export class RoomSyncService {
 
     this.socket.on('connect', () => {
       this.mySocketId = this.socket!.id!;
-      this.socket!.emit('room:join', { meetingId, cameraOn, micOn });
+      this.socket!.emit('room:join', { meetingId, ...this.localState });
     });
 
-    // room:state : nous sommes le nouvel arrivant, les autres sont déjà là.
-    // Chaque participant déjà présent va recevoir participant:joined et nous envoyer une offer.
-    // Nous sommes donc "polite" (on attend leurs offers).
+    // Les offres partent de onnegotiationneeded, dès qu'un côté a une piste à envoyer.
     this.socket.on('room:state', ({ participants }: { participants: RemoteParticipant[] }) => {
       const others = participants.filter(p => p.socketId !== this.mySocketId);
       this.participants.set(others);
-      // Créer les peers en mode polite — ils vont nous envoyer des offers
       others.forEach(p => this.getOrCreatePeer(p.socketId, true));
+      this.refreshStreams();
     });
 
-    // participant:joined : un nouveau venu arrive après nous.
-    // Nous sommes déjà là → nous sommes "impolite", on envoie l'offer.
     this.socket.on('participant:joined', (p: RemoteParticipant) => {
       if (p.socketId === this.mySocketId) return;
       this.participants.update(list => [...list.filter(x => x.socketId !== p.socketId), p]);
-      const entry = this.getOrCreatePeer(p.socketId, false); // impolite
-      void this.createAndSendOffer(entry, p.socketId);
+      this.getOrCreatePeer(p.socketId, false);
+      this.refreshStreams();
     });
 
     this.socket.on('participant:left', ({ socketId }: { socketId: string }) => {
       this.participants.update(list => list.filter(p => p.socketId !== socketId));
+      if (this.recordingOffer()?.from === socketId) {
+        this.recordingOffer.set(null);
+        this.recordingProgress.set(null);
+      }
       this.closePeer(socketId);
     });
 
@@ -93,10 +109,24 @@ export class RoomSyncService {
       this.participants.update(list =>
         list.map(p => p.socketId === patch.socketId ? { ...p, ...patch } : p)
       );
+      this.refreshStreams();
+    });
+
+    this.socket.on('recording:available', (offer: RecordingOffer) => {
+      this.recordingProgress.set(null);
+      this.recordingOffer.set(offer);
+    });
+
+    this.socket.on('recording:request', ({ fromSocketId }: { fromSocketId: string }) => {
+      void this.sendRecording(fromSocketId);
     });
 
     this.socket.on('chat:message', (msg: RoomMessage) => {
       this.messages.update(list => [...list, msg]);
+    });
+
+    this.socket.on('board:shared', ({ image }: { image: string | null }) => {
+      this.sharedBoard.set(image);
     });
 
     this.socket.on('moderation:received', (event: ModerationEvent) => {
@@ -115,10 +145,7 @@ export class RoomSyncService {
       if (entry.ignoreOffer) return;
 
       try {
-        if (offerCollision) {
-          // Rollback (polite peer)
-          await pc.setLocalDescription({ type: 'rollback' });
-        }
+        // Le rollback du pair « polite » est implicite
         await pc.setRemoteDescription(new RTCSessionDescription(offer));
         // Ajouter nos pistes avant de créer l'answer pour qu'elles soient dans la SDP
         this.addLocalTracksToPeer(pc);
@@ -153,24 +180,44 @@ export class RoomSyncService {
     });
   }
 
-  /** Appelé par le composant à chaque changement de flux local (caméra, micro, écran) */
-  setLocalStreams(streams: MediaStream[]): void {
+  /** Appelé à chaque changement de flux local. La renégociation est automatique. */
+  setLocalStreams(streams: MediaStream[], screen: MediaStream | null = null): void {
     this.localStreams = streams;
-    // Pour chaque peer connecté, mettre à jour les pistes et renegocier
-    this.peers.forEach((entry, socketId) => {
-      const changed = this.addLocalTracksToPeer(entry.pc);
-      if (changed && entry.pc.signalingState === 'stable') {
-        void this.createAndSendOffer(entry, socketId);
-      }
-    });
+    const screenStreamId = screen?.id ?? null;
+    if (screenStreamId !== (this.localState['screenStreamId'] ?? null)) this.updateState({ screenStreamId });
+    this.peers.forEach(entry => this.addLocalTracksToPeer(entry.pc));
   }
 
-  updateState(patch: Partial<Pick<RemoteParticipant, 'cameraOn' | 'micOn' | 'handUp'>>): void {
-    this.socket?.emit('participant:update', patch);
+  updateState(patch: Partial<Pick<RemoteParticipant, 'cameraOn' | 'micOn' | 'handUp' | 'screenStreamId' | 'recording'>>): void {
+    Object.assign(this.localState, patch);
+    if (this.socket?.connected) this.socket.emit('participant:update', patch);
+  }
+
+  /** Propose le fichier enregistré aux autres participants. */
+  offerRecording(file: File): void {
+    this.sharedFile = file;
+    this.socket?.emit('recording:available', { name: file.name, size: file.size, type: file.type });
+  }
+
+  acceptRecording(): void {
+    const offer = this.recordingOffer();
+    if (!offer) return;
+    this.recordingProgress.set(0);
+    this.socket?.emit('recording:request', { targetSocketId: offer.from });
+  }
+
+  declineRecording(): void {
+    this.recordingOffer.set(null);
+    this.recordingProgress.set(null);
   }
 
   sendMessage(text: string): void {
     this.socket?.emit('chat:message', { text });
+  }
+
+  /** Diffuse le tableau blanc aux autres participants (null = arrêter le partage). */
+  shareBoard(image: string | null): void {
+    this.socket?.emit('board:share', { image });
   }
 
   sendModeration(action: string, targetSocketId: string): void {
@@ -205,7 +252,11 @@ export class RoomSyncService {
     this.moderationEvent.set(null);
     this.remoteStreams.set(new Map());
     this.remoteScreenStream.set(null);
+    this.sharedBoard.set(null);
     this.localStreams = [];
+    this.localState = {};
+    this.sharedFile = null;
+    this.declineRecording();
   }
 
   // ── Privé ────────────────────────────────────────────────────────────────
@@ -215,7 +266,7 @@ export class RoomSyncService {
     if (existing) return existing;
 
     const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
-    const entry: PeerEntry = { pc, polite, makingOffer: false, ignoreOffer: false };
+    const entry: PeerEntry = { pc, polite, makingOffer: false, ignoreOffer: false, tracks: new Map() };
 
     pc.onicecandidate = ({ candidate }) => {
       this.socket?.emit('webrtc:ice', {
@@ -224,35 +275,36 @@ export class RoomSyncService {
       });
     };
 
-    pc.ontrack = ({ track, streams }) => {
-      const stream = streams[0] ?? new MediaStream([track]);
-      const isScreen = this.isScreenTrack(track);
-
-      if (isScreen) {
-        this.remoteScreenStream.set(stream);
-        track.onended = () => this.remoteScreenStream.set(null);
-      } else {
-        this.remoteStreams.update(map => {
-          const next = new Map(map);
-          const existing = next.get(socketId);
-          if (existing) {
-            if (!existing.getTrackById(track.id)) existing.addTrack(track);
-            // Créer une nouvelle instance pour forcer la détection de changement Angular
-            const refreshed = new MediaStream(existing.getTracks());
-            next.set(socketId, refreshed);
-          } else {
-            next.set(socketId, new MediaStream([track]));
-          }
-          return next;
-        });
+    pc.onnegotiationneeded = async () => {
+      try {
+        entry.makingOffer = true;
+        await pc.setLocalDescription();
+        this.socket?.emit('webrtc:offer', { targetSocketId: socketId, offer: pc.localDescription });
+      } catch (e) {
+        console.error('[WebRTC] negotiation error', e);
+      } finally {
+        entry.makingOffer = false;
       }
     };
+
+    pc.ontrack = ({ track, streams }) => {
+      const stream = streams[0] ?? new MediaStream([track]);
+      entry.tracks.set(track.id, { track, streamId: stream.id });
+      stream.onremovetrack = (e) => {
+        entry.tracks.delete(e.track.id);
+        this.refreshStreams();
+      };
+      this.refreshStreams();
+    };
+
+    pc.ondatachannel = ({ channel }) => this.receiveRecording(socketId, channel);
 
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === 'failed') pc.restartIce();
     };
 
     this.peers.set(socketId, entry);
+    this.addLocalTracksToPeer(pc);
     return entry;
   }
 
@@ -282,32 +334,76 @@ export class RoomSyncService {
     return changed;
   }
 
-  private async createAndSendOffer(entry: PeerEntry, socketId: string): Promise<void> {
-    const { pc } = entry;
-    try {
-      entry.makingOffer = true;
-      const offer = await pc.createOffer();
-      if (pc.signalingState !== 'stable') return; // état changé entre-temps
-      await pc.setLocalDescription(offer);
-      this.socket?.emit('webrtc:offer', { targetSocketId: socketId, offer: pc.localDescription });
-    } catch (e) {
-      console.error('[WebRTC] createOffer error', e);
-    } finally {
-      entry.makingOffer = false;
+  /** Sépare l'écran partagé (identifié par screenStreamId) de la caméra et du micro. */
+  private refreshStreams(): void {
+    const current = this.remoteStreams();
+    const next = new Map<string, MediaStream>();
+    let screen: MediaStreamTrack | undefined;
+    let changed = false;
+    this.peers.forEach((entry, socketId) => {
+      const screenId = this.participants().find(p => p.socketId === socketId)?.screenStreamId;
+      const tracks: MediaStreamTrack[] = [];
+      entry.tracks.forEach(({ track, streamId }) => {
+        if (screenId && streamId === screenId) screen ??= track;
+        else tracks.push(track);
+      });
+      if (!tracks.length) return;
+      const old = current.get(socketId);
+      const same = !!old && old.getTracks().length === tracks.length && tracks.every(t => old.getTracks().includes(t));
+      next.set(socketId, same ? old : new MediaStream(tracks));
+      if (!same) changed = true;
+    });
+    if (changed || next.size !== current.size) this.remoteStreams.set(next);
+    if (this.remoteScreenStream()?.getVideoTracks()[0] !== screen) {
+      this.remoteScreenStream.set(screen ? new MediaStream([screen]) : null);
     }
   }
 
-  private isScreenTrack(track: MediaStreamTrack): boolean {
-    if (track.kind !== 'video') return false;
-    const label = track.label.toLowerCase();
-    return label.includes('screen') || label.includes('display') ||
-           label.includes('monitor') || label.includes('window') ||
-           label.includes('entire');
+  private async sendRecording(socketId: string): Promise<void> {
+    const file = this.sharedFile;
+    const pc = this.peers.get(socketId)?.pc;
+    if (!file || !pc) return;
+    const channel = pc.createDataChannel('recording');
+    const wait = (event: 'open' | 'bufferedamountlow') => new Promise<void>(resolve => {
+      channel.addEventListener(event, () => resolve(), { once: true });
+      channel.addEventListener('close', () => resolve(), { once: true });
+    });
+    channel.bufferedAmountLowThreshold = 1_000_000;
+    await wait('open');
+    const CHUNK = 64 * 1024;
+    for (let offset = 0; offset < file.size && channel.readyState === 'open'; offset += CHUNK) {
+      if (channel.bufferedAmount > 8_000_000) await wait('bufferedamountlow');
+      const chunk = await file.slice(offset, offset + CHUNK).arrayBuffer();
+      if (channel.readyState !== 'open') return;
+      channel.send(chunk);
+    }
+  }
+
+  private receiveRecording(socketId: string, channel: RTCDataChannel): void {
+    const offer = this.recordingOffer();
+    if (channel.label !== 'recording' || !offer || offer.from !== socketId) { channel.close(); return; }
+    const chunks: ArrayBuffer[] = [];
+    let received = 0;
+    channel.binaryType = 'arraybuffer';
+    channel.onmessage = ({ data }: MessageEvent<ArrayBuffer>) => {
+      chunks.push(data);
+      received += data.byteLength;
+      this.recordingProgress.set(Math.floor(received / offer.size * 100));
+      if (received < offer.size) return;
+      const url = URL.createObjectURL(new Blob(chunks, { type: offer.type }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = offer.name;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      channel.close();
+      this.declineRecording();
+    };
   }
 
   private closePeer(socketId: string): void {
     const entry = this.peers.get(socketId);
     if (entry) { entry.pc.close(); this.peers.delete(socketId); }
-    this.remoteStreams.update(map => { const next = new Map(map); next.delete(socketId); return next; });
+    this.refreshStreams();
   }
 }

@@ -54,9 +54,12 @@ function loadFavorites(): string[] {
         <div class="heading-copy">
           <h1>Enregistrements</h1>
           <p>
-            @switch (role()) {
+            @switch ($any(role())) {
               @case ('manager') {
                 Gérez les replays de vos sessions passées.
+              }
+              @case ('super_admin') {
+                Gérez les replays de toutes les sessions.
               }
               @case ('teacher') {
                 Retrouvez les replays de vos sessions.
@@ -140,7 +143,7 @@ function loadFavorites(): string[] {
                     [attr.aria-pressed]="favorites().includes(r.id)" [attr.aria-label]="'Favori : ' + r.title" title="Favori" (click)="toggleFavorite(r.id)">
                     <app-meet-icon name="star" />
                   </button>
-                  @if (role() === 'manager') {
+                  @if (isStaff()) {
                     <button type="button" class="icon danger" (click)="pendingDelete.set(r)" [attr.aria-label]="'Supprimer : ' + r.title" title="Supprimer">
                       <app-meet-icon name="trash" />
                     </button>
@@ -326,6 +329,7 @@ function loadFavorites(): string[] {
 export class RecordingsComponent implements OnInit, OnDestroy {
   private readonly auth = inject(AuthService);
   readonly role = this.auth.role;
+  readonly isStaff = computed(() => ['manager', 'super_admin'].includes(this.role() as string));
 
   private readonly service = inject(RecordingsService);
   private readonly router = inject(Router);
@@ -473,11 +477,15 @@ export class RecordingsComponent implements OnInit, OnDestroy {
   }
 
   remove(recording: Recording): void {
-    this.service.remove(recording.id).catch(() => {});
-    this.favorites.update((list) => list.filter((id) => id !== recording.id));
-    writeStorage(FAVORITES_KEY, JSON.stringify(this.favorites()));
     this.pendingDelete.set(null);
-    this.notify('Enregistrement supprimé.');
+    this.service
+      .remove(recording.id)
+      .then(() => {
+        this.favorites.update((list) => list.filter((id) => id !== recording.id));
+        writeStorage(FAVORITES_KEY, JSON.stringify(this.favorites()));
+        this.notify('Enregistrement supprimé.');
+      })
+      .catch(() => this.notify('Suppression impossible.'));
   }
 
   private notify(message: string): void {

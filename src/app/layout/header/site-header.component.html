@@ -7,7 +7,11 @@
   [attr.dir]="direction"
   [attr.lang]="language"
   [attr.data-role]="role"
+  [attr.aria-busy]="navigating() || checkingAccount()"
 >
+  @if (navigating() || checkingAccount()) {
+    <div class="header-progress" role="progressbar" [attr.aria-label]="t('app.loading')"></div>
+  }
   <div class="header-frame">
     <div class="header-brand">
       <a class="brand-lockup" [routerLink]="homePath" aria-label="ATHIR CONNECT" (click)="closeMenu()">
@@ -135,7 +139,7 @@
                 [attr.aria-controls]="joinModalOpen ? 'join-meeting-dialog' : (createMenuOpen ? 'create-meeting-dialog' : null)"
                 (click)="onCtaClick($event)"
               >
-                @if (role === 'manager') {
+                @if (isCreateCta) {
                   <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4v12M4 10h12"></path></svg>
                 } @else {
                   <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h6A1.5 1.5 0 0 1 12 6.5v7a1.5 1.5 0 0 1-1.5 1.5h-6A1.5 1.5 0 0 1 3 13.5v-7ZM12 8.5l5-2.5v8l-5-2.5"></path></svg>
@@ -511,12 +515,16 @@
               (click)="toggleUserMenu()"
             >
               <span class="user-avatar" aria-hidden="true">
-                {{ u.avatar }}
-                <span class="status-dot"></span>
+                @if (checkingAccount()) {
+                  <span class="header-spinner"></span>
+                } @else {
+                  {{ u.avatar }}
+                  <span class="status-dot"></span>
+                }
               </span>
               <span class="user-meta">
                 <span class="user-name">{{ u.name }}</span>
-                <span class="user-role">{{ t('app.role.' + u.role) }}</span>
+                <span class="user-role">{{ checkingAccount() ? t('app.loading') : t('app.role.' + u.role) }}</span>
               </span>
               <svg class="user-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3"></path></svg>
             </button>
@@ -534,6 +542,11 @@
                 <a class="dropdown-item" role="menuitem" routerLink="/dashboard" (click)="closeMenu()">
                   {{ t('app.dashboard') }}
                 </a>
+                @if (isCreateCta) {
+                  <a class="dropdown-item" role="menuitem" routerLink="/settings/home" (click)="closeMenu()">
+                    {{ t('app.homeSettings') }}
+                  </a>
+                }
                 <a class="dropdown-item" role="menuitem" routerLink="/" (click)="closeMenu()">
                   {{ t('app.backSite') }}
                 </a>

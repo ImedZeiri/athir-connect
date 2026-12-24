@@ -17,7 +17,7 @@ export interface ModerationCommand {
 const ACTIONS: readonly string[] = ['disable-mic', 'disable-camera', 'lower-hand', 'remove'];
 
 export function isModerator(role: string | null | undefined): boolean {
-  return role === 'teacher' || role === 'manager';
+  return role === 'teacher' || role === 'manager' || role === 'super_admin';
 }
 
 /** `actorRole` doit venir de la session authentifiée, jamais du message reçu. */

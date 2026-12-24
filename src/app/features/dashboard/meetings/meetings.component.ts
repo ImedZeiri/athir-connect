@@ -58,12 +58,15 @@ function loadFavorites(): string[] {
           <div class="heading-copy">
             <h1>Réunions</h1>
             <p>
-              @switch (role()) {
+              @switch ($any(role())) {
                 @case ('teacher') {
                   Organisez vos sessions et accompagnez vos participants.
                 }
                 @case ('manager') {
                   Lancez vos sessions et gardez votre équipe coordonnée.
+                }
+                @case ('super_admin') {
+                  Suivez et gérez toutes les réunions.
                 }
                 @default {
                   Retrouvez vos sessions passées et à venir.
@@ -82,7 +85,7 @@ function loadFavorites(): string[] {
                 <kbd>/</kbd>
               }
             </label>
-            @if (role() === 'manager') {
+            @if (isStaff()) {
               <button type="button" class="btn btn-primary new-meeting" (click)="openCreate($event)">
                 <app-meet-icon name="plus" /> Nouvelle réunion
               </button>
@@ -153,7 +156,7 @@ function loadFavorites(): string[] {
                           @if (attachmentCount(m.id); as files) {
                             <span><app-meet-icon name="paperclip" />{{ files }} pièce(s) jointe(s)</span>
                           }
-                          @if (role() === 'manager' && m.meetingId && m.status !== 'ended') {
+                          @if (isStaff() && m.meetingId && m.status !== 'ended') {
                             <button type="button" class="id" (click)="copyId(m.meetingId)" title="Copier l’identifiant">
                               {{ m.meetingId }} <app-meet-icon name="copy" />
                             </button>
@@ -169,13 +172,13 @@ function loadFavorites(): string[] {
                           [attr.aria-pressed]="favorites().includes(m.id)" [attr.aria-label]="'Favori : ' + m.title" title="Favori" (click)="toggleFavorite(m.id)">
                           <app-meet-icon name="star" />
                         </button>
-                        @if (role() === 'manager' && m.status !== 'ended') {
+                        @if (isStaff() && m.status !== 'ended') {
                           <button type="button" class="icon" (click)="copyAccess(m)" [attr.aria-label]="'Copier l’invitation : ' + m.title"
                             [title]="copiedId() === m.id ? 'Invitation copiée' : 'Copier l’invitation'">
                             <app-meet-icon name="copy" />
                           </button>
                         }
-                        @if (role() === 'manager' && m.status === 'live') {
+                        @if ((isStaff() || m.isHost) && m.status === 'live') {
                           <button type="button" class="btn btn-danger-soft" (click)="pendingEnd.set(m)">Terminer</button>
                         }
                         <button type="button" class="btn btn-outline" [attr.aria-expanded]="expandedMeetingId() === m.id" aria-controls="meeting-details" (click)="toggleDetails(m.id)">
@@ -209,7 +212,7 @@ function loadFavorites(): string[] {
                 <p>{{ next.date }} · {{ next.time }} · {{ next.duration }}</p>
                 @if (next.status === 'live') {
                   <button type="button" class="btn" (click)="openRoom(next)"><app-meet-icon name="camera" /> Rejoindre</button>
-                } @else {
+                } @else if (next.id) {
                   <button type="button" class="btn" (click)="showDetails(next.id)">Voir les détails</button>
                 }
               </section>
@@ -228,7 +231,7 @@ function loadFavorites(): string[] {
             <section class="panel shortcuts">
               <h2>Raccourcis</h2>
               <div><span>Rechercher</span><kbd>/</kbd></div>
-              @if (role() === 'manager') {
+              @if (isStaff()) {
                 <div><span>Nouvelle réunion</span><kbd>N</kbd></div>
               }
             </section>
@@ -263,12 +266,12 @@ function loadFavorites(): string[] {
               @if (d.status === 'live') {
                 <button type="button" class="btn btn-primary" (click)="openRoom(d)"><app-meet-icon name="camera" /> Rejoindre</button>
               }
-              @if (role() === 'manager' && d.status !== 'ended') {
+              @if (isStaff() && d.status !== 'ended') {
                 <button type="button" class="btn btn-outline" (click)="copyAccess(d)"><app-meet-icon name="copy" /> Copier l’invitation</button>
               }
             </div>
           </section>
-          <app-meeting-attachments [meetingId]="d.id" [canModerate]="role() === 'manager' || role() === 'teacher'" />
+          <app-meeting-attachments [meetingId]="d.id" [canModerate]="isStaff() || role() === 'teacher'" />
         </div>
       </aside>
     }
@@ -441,6 +444,7 @@ export class MeetingsComponent implements OnInit, OnDestroy {
   private readonly auth = inject(AuthService);
   private readonly attachments = inject(MeetingAttachmentsService);
   readonly role = this.auth.role;
+  readonly isStaff = computed(() => ['manager', 'super_admin'].includes(this.role() as string));
 
   readonly meetings = this.service.meetings;
   readonly joinedId = this.service.joinedId;
@@ -455,12 +459,17 @@ export class MeetingsComponent implements OnInit, OnDestroy {
   readonly favorites = signal<string[]>(loadFavorites());
   readonly favoritesOnly = signal(false);
   readonly view = signal<ViewMode>(readStorage(VIEW_KEY) === 'grid' ? 'grid' : 'list');
-  readonly spotlight = computed(
-    () =>
-      this.meetings().find((m) => m.status === 'live') ??
-      this.meetings().find((m) => m.status === 'upcoming') ??
-      null,
-  );
+  /** La réunion en direct, sinon la plus proche entre réunion planifiée et prochain cours. */
+  readonly spotlight = computed<Meeting | null>(() => {
+    const live = this.meetings().find((m) => m.status === 'live');
+    if (live) return live;
+    const time = (m: Meeting) => new Date(m.startsAt ?? 0).getTime();
+    const candidates = this.meetings().filter((m) => m.status === 'upcoming');
+    const next = this.service.nextClass();
+    // id vide : ce cours n'a pas encore de réunion, donc pas de détails
+    if (next) candidates.push({ ...next, id: '', hostId: 0, status: 'upcoming', participants: 0 });
+    return candidates.sort((a, b) => time(a) - time(b))[0] ?? null;
+  });
   readonly filters: { id: MeetingFilter; label: string }[] = [
     { id: 'all', label: 'Toutes' },
     { id: 'live', label: 'En direct' },
@@ -493,7 +502,10 @@ export class MeetingsComponent implements OnInit, OnDestroy {
           Number(favorites.includes(b.id)) - Number(favorites.includes(a.id)) ||
           (this.sort() === 'title'
             ? a.title.localeCompare(b.title, 'fr')
-            : STATUS_ORDER[a.status] - STATUS_ORDER[b.status]),
+            : STATUS_ORDER[a.status] - STATUS_ORDER[b.status] ||
+              (a.status === 'upcoming'
+                ? new Date(a.startsAt ?? 0).getTime() - new Date(b.startsAt ?? 0).getTime()
+                : 0)),
       );
   });
 
@@ -516,6 +528,7 @@ export class MeetingsComponent implements OnInit, OnDestroy {
     this.meetings().filter((m) => this.favorites().includes(m.id)),
   );
 
+  private refreshTimer?: ReturnType<typeof setInterval>;
   private toastTimer?: ReturnType<typeof setTimeout>;
   private copyTimer?: ReturnType<typeof setTimeout>;
 
@@ -533,7 +546,7 @@ export class MeetingsComponent implements OnInit, OnDestroy {
     if (event.key === '/') {
       event.preventDefault();
       this.searchInput?.nativeElement.focus();
-    } else if (event.key.toLowerCase() === 'n' && this.role() === 'manager') {
+    } else if (event.key.toLowerCase() === 'n' && this.isStaff()) {
       event.preventDefault();
       this.openCreate();
     }
@@ -561,10 +574,26 @@ export class MeetingsComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
-    this.service.loadAll().catch(() => {});
+    this.refresh();
+    // les réunions de cours apparaissent sans recharger la page
+    this.refreshTimer = setInterval(() => this.refresh(), 10_000);
+  }
+
+  private refresh(): void {
+    this.service.loadAll().then(() => this.closeEndedRoom()).catch(() => {});
+    this.service.loadNextClass().catch(() => {});
+  }
+
+  /** Filet de sécurité : ferme la salle même si l'événement temps réel est manqué. */
+  private closeEndedRoom(): void {
+    const active = this.activeMeeting();
+    if (!active || this.meetings().find((m) => m.id === active.id)?.status === 'live') return;
+    this.activeMeeting.set(null);
+    this.notify('La réunion est terminée.');
   }
 
   ngOnDestroy(): void {
+    clearInterval(this.refreshTimer);
     clearTimeout(this.toastTimer);
     clearTimeout(this.copyTimer);
   }
@@ -645,9 +674,11 @@ export class MeetingsComponent implements OnInit, OnDestroy {
   }
 
   end(m: Meeting): void {
-    this.service.end(m.id).catch(() => {});
     this.pendingEnd.set(null);
-    this.notify('Réunion terminée.');
+    this.service
+      .end(m.id)
+      .then(() => this.notify('Réunion terminée.'))
+      .catch(() => this.notify('Impossible de terminer la réunion.'));
   }
 
   endFromRoom(m: Meeting): void {

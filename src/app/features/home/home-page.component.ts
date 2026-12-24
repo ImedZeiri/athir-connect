@@ -2,15 +2,23 @@ import {
   AfterViewInit,
   Component,
   ElementRef,
+  OnDestroy,
+  inject,
+  PLATFORM_ID,
   ViewChild,
   computed,
   signal,
 } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { isPlatformBrowser } from '@angular/common';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { translate } from '../../core/data/home-translations';
 import { FEATURED_SERVICES } from '../../core/data/service-catalog';
 import { I18nService } from '../../core/services/i18n.service';
 import { ServiceGridComponent } from '../../shared/components/service-grid.component';
 import { SafeUrlPipe } from '../../shared/pipes/safe-url.pipe';
+import { HomeContent, HomeContentService } from '../../core/services/home.service';
+import { DEFAULT_IMG, ImgFallbackDirective } from '../../shared/directives/img-fallback.directive';
 
 interface GalleryItem {
   src: string;
@@ -28,6 +36,7 @@ interface VideoItem {
 }
 
 interface Review {
+  id: string;
   name: string;
   country: string;
   flag: string;
@@ -45,15 +54,15 @@ interface Stat {
 @Component({
   selector: 'app-home-page',
   standalone: true,
-  imports: [RouterLink, ServiceGridComponent, SafeUrlPipe],
+  imports: [RouterLink, ServiceGridComponent, SafeUrlPipe, ImgFallbackDirective],
   template: `
     <!-- ── Hero ─────────────────────────────────────────────── -->
     <section class="home-hero">
       <div class="hero-inner page-shell">
         <div class="hero-bg" aria-hidden="true">
-          <img
+          <img appImgFallback
             class="hero-bg-img"
-            [src]="heroImage"
+            [src]="heroImage()"
             alt=""
             fetchpriority="high"
             decoding="async"
@@ -91,20 +100,20 @@ interface Stat {
           <div class="hero-art-orbit orbit-one"></div>
           <div class="hero-art-orbit orbit-two"></div>
           <div class="hero-sun">
-            <img
+            <img appImgFallback
               src="assets/logo.jpg"
               alt="ATHIR CONNECT"
               class="hero-sun-logo"
             />
           </div>
           <div class="hero-art-caption">
-            <span>01</span><span>—</span><span>Au-delà des frontières</span>
+            <span>01</span><span>—</span><span>{{ t('home.hero.beyond') }}</span>
           </div>
           <div class="hero-level-card">
-            <span class="level-card-label">LANGUES</span>
-            <strong>A1 <i>—</i> C2</strong>
+            <span class="level-card-label">{{ t('home.hero.languages') }}</span>
+            <strong>A1 <i>—</i> B2</strong>
             <span class="level-card-line"><span></span></span>
-            <span class="level-card-copy">FR · EN · DE · AR</span>
+            <span class="level-card-copy">DE ·</span>
           </div>
           <span class="hero-stamp">ATHIR<br />CONNECT</span>
         </div>
@@ -144,7 +153,7 @@ interface Stat {
     </section>
 
     <!-- ── Gallery Slider ─────────────────────────────────────── -->
-    <section class="gallery-section section-pad reveal">
+    <section class="gallery-section section-pad reveal" [hidden]="!row1().length && !row2().length">
       <div class="page-shell gallery-header">
         <div>
           <p class="eyebrow">
@@ -163,9 +172,9 @@ interface Stat {
         role="region"
       >
         <div class="slider-track track-ltr">
-          @for (item of sliderRow1Double; track $index) {
+          @for (item of sliderRow1Double(); track $index) {
             <figure class="slider-cell" aria-hidden="true">
-              <img
+              <img appImgFallback
                 [src]="item.src"
                 [alt]="item.alt"
                 loading="lazy"
@@ -182,9 +191,9 @@ interface Stat {
       <!-- Row 2 — right to left -->
       <div class="slider-track-wrap" aria-hidden="true">
         <div class="slider-track track-rtl">
-          @for (item of sliderRow2Double; track $index) {
+          @for (item of sliderRow2Double(); track $index) {
             <figure class="slider-cell">
-              <img
+              <img appImgFallback
                 [src]="item.src"
                 [alt]="item.alt"
                 loading="lazy"
@@ -200,7 +209,7 @@ interface Stat {
     </section>
 
     <!-- ── Video wall : plein écran, sans marge entre les vidéos ── -->
-    <section class="video-section reveal">
+    <section class="video-section reveal" [hidden]="!videoItems().length">
       <div class="page-shell video-head">
         <div class="video-header">
           <p class="eyebrow">
@@ -212,22 +221,40 @@ interface Stat {
       </div>
 
       <div class="video-wall" #videoWall>
-        @for (video of videoItems; track video.id; let i = $index) {
+        @for (video of videoItems(); track video.id; let i = $index) {
           <article class="video-panel" [class.is-focus]="activeVideo() === video.id">
-            @if (video.src) {
-              <!-- Fichier local : s'affiche en boucle, un clic active/coupe le son -->
+            @if (video.src && !brokenVideos().has(video.id)) {
+              <!-- Fichier local : aperçu muet en boucle, puis lecture agrandie comme YouTube -->
               <video
+                #player
                 class="video-media"
                 [src]="video.src"
                 [poster]="video.thumb"
                 [autoplay]="!reduceMotion"
                 [muted]="true"
+                [controls]="activeVideo() === video.id"
                 loop
                 playsinline
                 preload="metadata"
                 [attr.aria-label]="video.title"
-                (click)="toggleSound($event)"
+                (error)="markBroken(video.id)"
               ></video>
+              @if (activeVideo() === video.id) {
+                <button class="video-stop" type="button" [attr.aria-label]="t('home.video.close')" (click)="stopVideo()">
+                  <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>
+                </button>
+              } @else {
+                <button class="video-hit" type="button" [attr.aria-label]="t('home.video.play', { title: video.title })" (click)="playVideo(video.id, player)">
+                  <span class="video-play-ring">
+                    <svg viewBox="0 0 48 48" fill="none" aria-hidden="true">
+                      <circle cx="24" cy="24" r="23" stroke="currentColor" stroke-width="1.5" />
+                      <path d="M20 16l14 8-14 8V16z" fill="currentColor" />
+                    </svg>
+                  </span>
+                </button>
+              }
+            } @else if (video.src) {
+              <img class="video-media" [src]="defaultImg" alt="" />
             } @else if (activeVideo() === video.id) {
               <!-- Lecture avec son et commandes -->
               <iframe
@@ -240,7 +267,7 @@ interface Stat {
               <button
                 class="video-stop"
                 type="button"
-                aria-label="Fermer la lecture"
+                [attr.aria-label]="t('home.video.close')"
                 (click)="stopVideo()"
               >
                 <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15"/></svg>
@@ -269,7 +296,7 @@ interface Stat {
               <button
                 class="video-hit"
                 type="button"
-                [attr.aria-label]="'Lire : ' + video.title"
+                [attr.aria-label]="t('home.video.play', { title: video.title })"
                 (click)="playVideo(video.id)"
               >
                 <span class="video-play-ring">
@@ -291,10 +318,10 @@ interface Stat {
     </section>
 
     <!-- ── Stats band ──────────────────────────────────────────── -->
-    <div class="stats-band reveal">
+    <div class="stats-band reveal" [hidden]="!stats().length">
       <div class="stats-band-inner page-shell">
         <div class="stats-brand-col">
-          <img
+          <img appImgFallback
             src="assets/logo.jpg"
             alt="ATHIR CONNECT"
             class="stats-logo"
@@ -307,10 +334,10 @@ interface Stat {
         </div>
         <div class="stats-divider" aria-hidden="true"></div>
         <div class="stats-numbers">
-          @for (stat of stats; track stat.value) {
+          @for (stat of stats(); track $index) {
             <div class="stat-item">
               <span class="stat-value">{{ stat.value }}</span>
-              <span class="stat-label">{{ i18n.t(stat.labelKey) }}</span>
+              <span class="stat-label">{{ t(stat.labelKey) }}</span>
             </div>
           }
         </div>
@@ -318,7 +345,7 @@ interface Stat {
     </div>
 
     <!-- ── Reviews ───────────────────────────────────────────────── -->
-    <section class="reviews-section reveal">
+    <section class="reviews-section reveal" [hidden]="!reviews().length">
       <div class="page-shell reviews-inner">
         <div class="reviews-header">
           <div class="reviews-heading">
@@ -329,27 +356,30 @@ interface Stat {
             <h2 class="reviews-title">{{ i18n.t('home.reviews.title') }}</h2>
             <p class="reviews-lead">{{ i18n.t('home.reviews.lead') }}</p>
           </div>
+          @if (reviewTotal()) {
           <div class="reviews-aggregate">
-            <span class="agg-score">4.9</span>
+            <span class="agg-score">{{ reviewAverage() }}</span>
             <div class="agg-meta">
               <div class="agg-stars">
                 @for (s of starsArray(5); track $index) {
                   <span class="star filled">&#9733;</span>
                 }
               </div>
-              <span class="agg-count">{{ reviews.length * 80 }}+ avis</span>
+              <span class="agg-count">{{ t('home.reviews.count', { count: reviewTotal() }) }}</span>
             </div>
           </div>
+          }
         </div>
 
+        @if (reviews().length) {
         <div class="reviews-main">
           <!-- Avis sélectionné -->
           <div class="review-featured-wrap" aria-live="polite">
-            @for (featured of [selectedReview()]; track featured.name) {
+            @for (featured of [selectedReview()]; track featured.id) {
               <article class="review-featured">
                 <header class="review-head">
                   <div class="review-avatar-wrap">
-                    <img
+                    <img appImgFallback
                       class="review-avatar"
                       [src]="featured.avatar"
                       [alt]="featured.name"
@@ -364,7 +394,7 @@ interface Stat {
                   </div>
                   <div
                     class="review-stars"
-                    [attr.aria-label]="featured.rating + ' étoiles sur 5'"
+                    [attr.aria-label]="t('home.reviews.stars', { rating: featured.rating })"
                   >
                     @for (s of starsArray(featured.rating); track $index) {
                       <span class="star" [class.filled]="s">&#9733;</span>
@@ -377,7 +407,7 @@ interface Stat {
                 <footer class="review-foot">
                   <span class="review-service-badge">{{ featured.service }}</span>
                   <span class="review-counter"
-                    >{{ selectedIndex() + 1 }} / {{ reviews.length }}</span
+                    >{{ selectedIndex() + 1 }} / {{ reviews().length }}</span
                   >
                 </footer>
               </article>
@@ -385,18 +415,18 @@ interface Stat {
           </div>
 
           <!-- Sélecteur compact : tous les avis, un clic pour afficher -->
-          <div class="review-tabs" role="group" aria-label="Choisir un avis">
-            @for (review of reviews; track review.name; let i = $index) {
+          <div class="review-tabs" role="group" [attr.aria-label]="t('home.reviews.choose')">
+            @for (review of reviews(); track review.id; let i = $index) {
               <button
                 type="button"
                 class="review-tab"
                 [class.is-active]="i === selectedIndex()"
                 [attr.aria-current]="i === selectedIndex() ? 'true' : null"
-                [attr.aria-label]="'Afficher l’avis de ' + review.name"
+                [attr.aria-label]="t('home.reviews.show', { name: review.name })"
                 (click)="selectReview(i)"
               >
                 <span class="review-avatar-wrap">
-                  <img
+                  <img appImgFallback
                     class="review-avatar"
                     [src]="review.avatar"
                     [alt]="''"
@@ -416,6 +446,8 @@ interface Stat {
             }
           </div>
         </div>
+        }
+
       </div>
     </section>
 
@@ -472,6 +504,15 @@ interface Stat {
   `,
   styles: [
     `
+      /* le fond du hero (100vw) ne doit pas créer de défilement horizontal */
+      [hidden] {
+        display: none !important;
+      }
+      :host {
+        display: block;
+        overflow-x: clip;
+      }
+
       /* ── Hero background image (blur + fondu vers le fond de page) ── */
       .hero-inner {
         position: relative;
@@ -718,8 +759,11 @@ interface Stat {
           opacity: 0.55;
         }
       }
-      video.video-media {
-        cursor: pointer;
+      /* fichier local en lecture : image entière, commandes accessibles */
+      .video-panel.is-focus video.video-media {
+        z-index: 2;
+        object-fit: contain;
+        background: #000;
       }
 
       /* Aperçu YouTube « cover » : l'iframe remplit le panneau en rognant */
@@ -945,7 +989,7 @@ interface Stat {
       }
       .stats-numbers {
         display: grid;
-        grid-template-columns: repeat(4, 1fr);
+        grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); /* jusqu'à 5 sur une ligne */
         gap: 0;
       }
       .stat-item {
@@ -1323,7 +1367,11 @@ interface Stat {
     `,
   ],
 })
-export class HomePageComponent implements AfterViewInit {
+export class HomePageComponent implements AfterViewInit, OnDestroy {
+  private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
+  private readonly observers: IntersectionObserver[] = [];
+  private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
+
   readonly featuredServices = FEATURED_SERVICES;
   readonly steps = [1, 2, 3];
   readonly activeVideo = signal<string | null>(null);
@@ -1336,14 +1384,60 @@ export class HomePageComponent implements AfterViewInit {
   @ViewChild('videoWall') private videoWall?: ElementRef<HTMLElement>;
 
   /* ── Hero background image (remplacez l'URL par votre photo) ─── */
-  readonly heroImage =
-    'https://images.unsplash.com/photo-1541339907198-e08756dedf3f?w=1920&q=80&auto=format&fit=crop';
+  readonly heroImage = signal(DEFAULT_IMG);
 
-  constructor(readonly i18n: I18nService) {}
+  private readonly content = inject(HomeContentService);
+  readonly defaultImg = DEFAULT_IMG;
+  readonly brokenVideos = signal<ReadonlySet<string>>(new Set());
+  /** /?apercu=1 : affiche le brouillon au lieu de la version publiée. */
+  readonly preview = inject(ActivatedRoute).snapshot.queryParamMap.get('apercu') === '1';
+
+  constructor(readonly i18n: I18nService) {
+    if (this.isBrowser) {
+      // en cas d'échec de l'API, les sections concernées restent masquées
+      (this.preview ? this.content.preview() : this.content.load()).pipe(takeUntilDestroyed()).subscribe({
+        next: (data) => this.apply(data),
+        error: (e) => console.error('Contenu accueil indisponible', e),
+      });
+    }
+  }
+
+  /** La page affiche uniquement ce que renvoie l’API. */
+  private apply({ media, stats, reviews }: HomeContent): void {
+    const of = (section: string) => media.filter((m) => m.section === section);
+    const gallery = (section: string) =>
+      of(section).map((m) => ({ src: m.url ?? DEFAULT_IMG, alt: m.title, tag: m.caption }));
+
+    const hero = of('hero')[0]?.url;
+    this.heroImage.set(hero ?? DEFAULT_IMG);
+    this.row1.set(gallery('gallery1'));
+    this.row2.set(gallery('gallery2'));
+    this.videoItems.set(
+        of('video').map((m) => ({
+          id: m.youtubeId ?? m.id,
+          title: m.title,
+          caption: m.caption,
+          thumb: m.youtubeId ? `https://img.youtube.com/vi/${m.youtubeId}/maxresdefault.jpg` : DEFAULT_IMG,
+          src: m.url ?? undefined,
+        })),
+    );
+    this.stats.set(stats);
+    this.reviews.set(reviews.items);
+    this.reviewAverage.set(reviews.average);
+    this.reviewTotal.set(reviews.total);
+    this.selectedIndex.set(0);
+  }
+
+  markBroken(id: string): void {
+    this.brokenVideos.update((set) => new Set(set).add(id));
+  }
 
   ngAfterViewInit(): void {
+    if (!this.isBrowser) return;
     if (typeof IntersectionObserver === 'undefined') {
       if (!this.reduceMotion) this.wallVisible.set(true);
+      // sans observateur, les sections resteraient masquées
+      this.revealElements().forEach((el) => el.classList.add('is-visible'));
       return;
     }
     const wall = this.videoWall?.nativeElement;
@@ -1358,6 +1452,7 @@ export class HomePageComponent implements AfterViewInit {
         { threshold: 0.2 },
       );
       wallObs.observe(wall);
+      this.observers.push(wallObs);
     }
     const obs = new IntersectionObserver(
       (entries) => entries.forEach(e => {
@@ -1368,105 +1463,29 @@ export class HomePageComponent implements AfterViewInit {
       }),
       { threshold: 0.1 }
     );
-    document.querySelectorAll('.reveal').forEach(el => obs.observe(el));
+    this.revealElements().forEach((el) => obs.observe(el));
+    this.observers.push(obs);
+  }
+
+  ngOnDestroy(): void {
+    this.observers.forEach((o) => o.disconnect());
+  }
+
+  /** Uniquement les sections de cette page. */
+  private revealElements(): HTMLElement[] {
+    return Array.from(this.host.nativeElement.querySelectorAll<HTMLElement>('.reveal'));
   }
 
   /* ── Gallery rows — each array is duplicated for seamless loop ── */
-  private readonly row1: GalleryItem[] = [
-    {
-      src: 'https://images.unsplash.com/photo-1523050854058-8df90110c9f1?w=700&q=80&auto=format&fit=crop',
-      alt: 'Étudiants en cours de langue',
-      tag: 'Formation linguistique',
-    },
-    {
-      src: 'https://images.unsplash.com/photo-1434030216411-0b793f4b4173?w=700&q=80&auto=format&fit=crop',
-      alt: 'Préparation à un examen',
-      tag: 'Certification',
-    },
-    {
-      src: 'https://images.unsplash.com/photo-1488190211105-8b0e65b80b4e?w=700&q=80&auto=format&fit=crop',
-      alt: 'Étudiant qui prend des notes',
-      tag: 'Études',
-    },
-    {
-      src: 'https://images.unsplash.com/photo-1529156069898-49953e39b3ac?w=700&q=80&auto=format&fit=crop',
-      alt: "Groupe d'étudiants internationaux",
-      tag: 'Mobilité internationale',
-    },
-    {
-      src: 'https://images.unsplash.com/photo-1436491865332-7a61a109cc05?w=700&q=80&auto=format&fit=crop',
-      alt: "Avion — études à l'étranger",
-      tag: 'Visa étudiant',
-    },
-    {
-      src: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=700&q=80&auto=format&fit=crop',
-      alt: 'Conseiller accompagnant un étudiant',
-      tag: 'Accompagnement',
-    },
-  ];
-
-  private readonly row2: GalleryItem[] = [
-    {
-      src: 'https://images.unsplash.com/photo-1541339907198-e08756dedf3f?w=700&q=80&auto=format&fit=crop',
-      alt: 'Campus universitaire',
-      tag: 'Université',
-    },
-    {
-      src: 'https://images.unsplash.com/photo-1503676260728-1c00da094a0b?w=700&q=80&auto=format&fit=crop',
-      alt: 'Livres et apprentissage',
-      tag: 'Langues',
-    },
-    {
-      src: 'https://images.unsplash.com/photo-1517486808906-6ca8b3f04846?w=700&q=80&auto=format&fit=crop',
-      alt: 'Étudiants en bibliothèque',
-      tag: 'Recherche',
-    },
-    {
-      src: 'https://images.unsplash.com/photo-1551836022-d5d88e9218df?w=700&q=80&auto=format&fit=crop',
-      alt: 'Passeport et documents de voyage',
-      tag: 'Immigration',
-    },
-    {
-      src: 'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?w=700&q=80&auto=format&fit=crop',
-      alt: 'Travail en groupe',
-      tag: 'Équivalence',
-    },
-    {
-      src: 'https://images.unsplash.com/photo-1498243691581-b145c3f54a5a?w=700&q=80&auto=format&fit=crop',
-      alt: 'Salle de classe moderne',
-      tag: 'Formation',
-    },
-  ];
+  readonly row1 = signal<GalleryItem[]>([]);
+  readonly row2 = signal<GalleryItem[]>([]);
 
   /* Duplicate each row so the seamless loop works */
-  get sliderRow1Double(): GalleryItem[] {
-    return [...this.row1, ...this.row1];
-  }
-  get sliderRow2Double(): GalleryItem[] {
-    return [...this.row2, ...this.row2];
-  }
+  readonly sliderRow1Double = computed(() => [...this.row1(), ...this.row1()]);
+  readonly sliderRow2Double = computed(() => [...this.row2(), ...this.row2()]);
 
   /* ── Videos ─────────────────────────────────────────────────── */
-  readonly videoItems: VideoItem[] = [
-    {
-      id: 'V_LnMNKMbwk',
-      title: 'Apprendre une langue : méthodes et conseils',
-      caption: "Techniques d'apprentissage des langues étrangères",
-      thumb: 'https://img.youtube.com/vi/V_LnMNKMbwk/maxresdefault.jpg',
-    },
-    {
-      id: 'hmMnFDMkMoI',
-      title: "Étudier à l'étranger : comment préparer son dossier",
-      caption: 'Guide complet pour les études internationales',
-      thumb: 'https://img.youtube.com/vi/hmMnFDMkMoI/maxresdefault.jpg',
-    },
-    {
-      id: '3OMaWdGRljg',
-      title: 'Votre accompagnement, étape par étape',
-      caption: 'Une équipe à vos côtés, de la formation au départ',
-      thumb: 'https://img.youtube.com/vi/3OMaWdGRljg/maxresdefault.jpg',
-    },
-  ];
+  readonly videoItems = signal<VideoItem[]>([]);
 
   /** Aperçu muet, en boucle, sans commandes. */
   previewUrl(id: string): string {
@@ -1478,21 +1497,32 @@ export class HomePageComponent implements AfterViewInit {
 
   /** Lecture complète : son + commandes. */
   focusUrl(id: string): string {
-    return `https://www.youtube.com/embed/${id}?autoplay=1&mute=1&rel=0&modestbranding=1&playsinline=1`;
+    return `https://www.youtube.com/embed/${id}?autoplay=1&rel=0&modestbranding=1&playsinline=1`;
   }
 
-  playVideo(id: string): void {
+  /** `player` : uniquement pour un fichier local (YouTube passe par son iframe). */
+  playVideo(id: string, player?: HTMLVideoElement): void {
+    this.resetPlayers();
     this.activeVideo.set(id);
+    if (!player) return;
+    // lancé dans le clic : le navigateur autorise alors le son
+    player.muted = false;
+    player.currentTime = 0;
+    void player.play();
   }
 
   stopVideo(): void {
+    this.resetPlayers();
     this.activeVideo.set(null);
   }
 
-  /** Clic sur une vidéo locale : active / coupe le son. */
-  toggleSound(event: Event): void {
-    const video = event.currentTarget as HTMLVideoElement;
-    video.muted = !video.muted;
+  /** Les fichiers locaux redeviennent des aperçus muets. */
+  private resetPlayers(): void {
+    this.videoWall?.nativeElement.querySelectorAll('video').forEach((v) => {
+      v.muted = true;
+      if (this.reduceMotion) v.pause();
+      else void v.play().catch(() => undefined);
+    });
   }
 
   /** maxresdefault n'existe pas toujours : repli sur hqdefault. */
@@ -1500,77 +1530,29 @@ export class HomePageComponent implements AfterViewInit {
     const img = event.target as HTMLImageElement;
     const fallback = `https://img.youtube.com/vi/${id}/hqdefault.jpg`;
     const broken = event.type === 'error' || img.naturalWidth <= 120;
-    if (broken && img.src !== fallback) img.src = fallback;
+    if (!broken) return;
+    if (img.getAttribute('src') !== fallback && img.getAttribute('src') !== DEFAULT_IMG) img.src = fallback;
+    else if (event.type === 'error') img.src = DEFAULT_IMG;
+  }
+
+  t(key: string, params?: Record<string, string | number>): string {
+    return translate(this.i18n, key, params);
   }
 
   starsArray(rating: number): boolean[] {
     return Array.from({ length: 5 }, (_, i) => i < rating);
   }
 
-  readonly stats: Stat[] = [
-    { value: '500+', labelKey: 'home.stats.students' },
-    { value: '4', labelKey: 'home.stats.languages' },
-    { value: '30+', labelKey: 'home.stats.countries' },
-    { value: '97%', labelKey: 'home.stats.satisfaction' },
-  ];
+  readonly stats = signal<Stat[]>([]);
 
-  readonly reviews: Review[] = [
-    {
-      name: 'Amira Ben Salah',
-      country: 'Tunisie → Allemagne',
-      flag: '🇩🇪',
-      service: 'Visa étudiant',
-      rating: 5,
-      text: "L'accompagnement pour mon dossier de visa étudiant allemand était clair et structuré. Chaque document a été vérifié avant le dépôt, et tout s'est déroulé sans mauvaise surprise.",
-      avatar:
-        'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&h=100&q=80&auto=format&fit=crop&crop=face',
-    },
-    {
-      name: 'Karim Mejri',
-      country: 'Tunisie → Allemagne',
-      flag: '🇩🇪',
-      service: "Cours d'allemand",
-      rating: 5,
-      text: "J'ai commencé l'allemand de zéro. En 6 mois j'ai atteint le niveau B1. Les cours sont adaptés à mon rythme et les formateurs sont très pédagogues.",
-      avatar:
-        'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&h=100&q=80&auto=format&fit=crop&crop=face',
-    },
-    {
-      name: 'Sara Trabelsi',
-      country: 'Tunisie → Allemagne',
-      flag: '🇩🇪',
-      service: 'Admission universitaire',
-      rating: 5,
-      text: "Grâce à ATHIR CONNECT, j'ai été acceptée dans deux universités allemandes. Le suivi de mon dossier était impeccable et les conseils très précis.",
-      avatar:
-        'https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=100&h=100&q=80&auto=format&fit=crop&crop=face',
-    },
-    {
-      name: 'Youssef Jebali',
-      country: 'Tunisie → Allemagne',
-      flag: '🇩🇪',
-      service: 'Équivalence de diplômes',
-      rating: 4,
-      text: "La reconnaissance de mon diplôme d'ingénieur tunisien en Allemagne semblait complexe. L'équipe m'a guidé pas à pas et mon dossier a été accepté du premier coup.",
-      avatar:
-        'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=100&h=100&q=80&auto=format&fit=crop&crop=face',
-    },
-    {
-      name: 'Nadia Chaabane',
-      country: 'Tunisie → Allemagne',
-      flag: '🇩🇪',
-      service: 'Préparation aux examens',
-      rating: 5,
-      text: "J'ai réussi le Goethe-Zertifikat B2 du premier essai grâce à la préparation intensive proposée. Les exercices ciblés et les simulations d'examen ont fait toute la différence.",
-      avatar:
-        'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=100&h=100&q=80&auto=format&fit=crop&crop=face',
-    },
-  ];
+  readonly reviews = signal<Review[]>([]);
+  readonly reviewAverage = signal(0);
+  readonly reviewTotal = signal(0);
 
   /* ── Avis sélectionné (affiché en grand à côté du sélecteur) ───── */
   readonly selectedIndex = signal(0);
 
-  readonly selectedReview = computed(() => this.reviews[this.selectedIndex()]);
+  readonly selectedReview = computed(() => this.reviews()[this.selectedIndex()]);
 
   selectReview(index: number): void {
     this.selectedIndex.set(index);

@@ -45,9 +45,9 @@ const TOPICS: Topic[] = [
   {
     id: 'langues',
     label: '🗣️ Cours de langue',
-    keywords: ['cours', 'langue', 'allemand', 'anglais', 'français', 'francais', 'arabe', 'niveau', 'a1', 'b1', 'b2', 'c1'],
+    keywords: ['cours', 'langue', 'allemand', 'anglais', 'français', 'francais', 'arabe', 'niveau', 'a1', 'b1', 'b2'],
     answer: [
-      'Nous proposons des cours en FR, EN, DE et AR, du niveau A1 au C2, adaptés à votre rythme.',
+      'Nous proposons des cours en DE , du niveau A1 au B2, adaptés à votre rythme.',
       'Un petit test de niveau gratuit permet de vous placer dans le bon groupe. Souhaitez-vous qu’un conseiller vous le propose ?',
     ],
   },

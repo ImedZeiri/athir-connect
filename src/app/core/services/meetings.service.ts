@@ -10,6 +10,7 @@ export interface Meeting {
   title: string;
   host: string;
   hostId: number;
+  isHost?: boolean;
   date: string;
   time: string;
   duration: string;
@@ -24,6 +25,16 @@ export interface Meeting {
   recurrenceCycle?: RecurrenceCycle;
   recordingEnabled?: boolean;
   waitingRoomEnabled?: boolean;
+  classId?: number | null;
+}
+
+export interface NextClass {
+  title: string;
+  host: string;
+  startsAt: string;
+  date: string;
+  time: string;
+  duration: string;
 }
 
 export interface CreateMeetingOptions {
@@ -35,6 +46,8 @@ export interface CreateMeetingOptions {
   recurrenceCycle?: RecurrenceCycle;
   description?: string;
   participantGroups?: string[];
+  participantIds?: number[];
+  classIds?: number[];
   recordingEnabled?: boolean;
   waitingRoomEnabled?: boolean;
 }
@@ -65,6 +78,9 @@ export class MeetingsService {
   private readonly _meetings = signal<Meeting[]>([]);
   readonly meetings = this._meetings.asReadonly();
 
+  private readonly _nextClass = signal<NextClass | null>(null);
+  readonly nextClass = this._nextClass.asReadonly();
+
   readonly joinedId = signal<string | null>(null);
   readonly lastCreatedId = signal<string | null>(null);
 
@@ -75,6 +91,13 @@ export class MeetingsService {
       this.http.get<Meeting[]>(`${API}/meetings`)
     );
     this._meetings.set(list);
+  }
+
+  async loadNextClass(): Promise<void> {
+    const { next } = await firstValueFrom(
+      this.http.get<{ next: NextClass | null }>(`${API}/meetings/next`)
+    );
+    this._nextClass.set(next);
   }
 
   async create(title: string, _host: string, options: CreateMeetingOptions): Promise<CreatedMeeting> {
@@ -90,6 +113,8 @@ export class MeetingsService {
         description: options.description,
         recordingEnabled: options.recordingEnabled,
         waitingRoomEnabled: options.waitingRoomEnabled,
+        participantIds: options.participantIds,
+        classIds: options.classIds,
       })
     );
     this._meetings.update(list => [result.meeting, ...list]);

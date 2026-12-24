@@ -6,15 +6,22 @@ import {
   EventEmitter,
   HostBinding,
   HostListener,
+  NgZone,
+  PLATFORM_ID,
+  AfterViewInit,
+  OnInit,
+  signal,
   inject,
   Input,
   OnDestroy,
   Output,
   ViewChild
 } from '@angular/core';
+import { isPlatformBrowser } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { NavigationEnd, Router, RouterLink } from '@angular/router';
-import { filter, Subscription } from 'rxjs';
+import { NavigationCancel, NavigationEnd, NavigationError, NavigationStart, Router, RouterLink } from '@angular/router';
+import { filter, finalize, Subscription } from 'rxjs';
+import { activeLanguage } from '../../core/data/home-translations';
 import { UserRole, AuthService } from '../../core/services/auth.service';
 import { LoginModalService } from '../../core/services/login-modal.service';
 import { MeetingModalService } from '../../core/services/meeting-modal.service';
@@ -109,16 +116,20 @@ const FALLBACK_LABELS: Record<string, Dict> = {
     'app.registrations': 'Inscriptions',
     'app.accounts': 'Comptes',
     'app.archive': 'Archive',
+    'app.homeSettings': 'Réglages accueil',
     'app.cta.join': 'Rejoindre',
     'app.cta.create': 'Créer',
     'app.login': 'Se connecter',
     'app.logout': 'Se déconnecter',
+    'app.loading': 'Chargement…',
     'app.role.student': 'Étudiant',
     'app.role.teacher': 'Enseignant',
     'app.role.manager': 'Manager',
+    'app.role.super_admin': 'Super admin',
     'app.space.student': 'Espace étudiant',
     'app.space.teacher': 'Espace enseignant',
     'app.space.manager': 'Espace gestion',
+    'app.space.super_admin': 'Espace gestion',
     'app.userMenu': 'Menu du compte',
     'app.backSite': 'Retour au site',
     'app.join.title': 'Rejoindre une réunion',
@@ -216,16 +227,20 @@ const FALLBACK_LABELS: Record<string, Dict> = {
     'app.registrations': 'Registrations',
     'app.accounts': 'Accounts',
     'app.archive': 'Archive',
+    'app.homeSettings': 'Home settings',
     'app.cta.join': 'Join',
     'app.cta.create': 'Create',
     'app.login': 'Log in',
     'app.logout': 'Log out',
+    'app.loading': 'Loading…',
     'app.role.student': 'Student',
     'app.role.teacher': 'Teacher',
     'app.role.manager': 'Manager',
+    'app.role.super_admin': 'Super admin',
     'app.space.student': 'Student space',
     'app.space.teacher': 'Teacher space',
     'app.space.manager': 'Management space',
+    'app.space.super_admin': 'Management space',
     'app.userMenu': 'Account menu',
     'app.backSite': 'Back to website',
     'app.join.title': 'Join a meeting',
@@ -323,16 +338,20 @@ const FALLBACK_LABELS: Record<string, Dict> = {
     'app.registrations': 'Anmeldungen',
     'app.accounts': 'Konten',
     'app.archive': 'Archiv',
+    'app.homeSettings': 'Startseite verwalten',
     'app.cta.join': 'Beitreten',
     'app.cta.create': 'Erstellen',
     'app.login': 'Anmelden',
     'app.logout': 'Abmelden',
+    'app.loading': 'Wird geladen…',
     'app.role.student': 'Student',
     'app.role.teacher': 'Lehrkraft',
     'app.role.manager': 'Manager',
+    'app.role.super_admin': 'Super admin',
     'app.space.student': 'Studentenbereich',
     'app.space.teacher': 'Lehrerbereich',
     'app.space.manager': 'Verwaltungsbereich',
+    'app.space.super_admin': 'Verwaltungsbereich',
     'app.userMenu': 'Kontomenü',
     'app.backSite': 'Zurück zur Website',
     'app.join.title': 'Einem Meeting beitreten',
@@ -430,16 +449,20 @@ const FALLBACK_LABELS: Record<string, Dict> = {
     'app.registrations': 'التسجيلات',
     'app.accounts': 'الحسابات',
     'app.archive': 'الأرشيف',
+    'app.homeSettings': 'إعدادات الصفحة الرئيسية',
     'app.cta.join': 'انضم',
     'app.cta.create': 'إنشاء',
     'app.login': 'تسجيل الدخول',
     'app.logout': 'تسجيل الخروج',
+    'app.loading': 'جارٍ التحميل…',
     'app.role.student': 'طالب',
     'app.role.teacher': 'أستاذ',
     'app.role.manager': 'مدير',
+    'app.role.super_admin': 'مدير عام',
     'app.space.student': 'فضاء الطالب',
     'app.space.teacher': 'فضاء الأستاذ',
     'app.space.manager': 'فضاء الإدارة',
+    'app.space.super_admin': 'فضاء الإدارة',
     'app.userMenu': 'قائمة الحساب',
     'app.backSite': 'العودة إلى الموقع',
     'app.join.title': 'الانضمام إلى اجتماع',
@@ -537,23 +560,27 @@ const LEARNING_LINKS: HeaderLink[] = [
   { key: 'app.recordings', path: '/recordings', icon: ICONS.recordings }
 ];
 
+const MANAGER_LINKS: HeaderLink[] = [
+  { key: 'app.dashboard', path: '/dashboard', exact: true, icon: ICONS.dashboard },
+  { key: 'app.meetings', path: '/meetings', icon: ICONS.meetings },
+  { key: 'app.payments', path: '/payments', icon: ICONS.payments },
+  { key: 'app.registrations', path: '/registrations', icon: ICONS.registrations },
+  { key: 'app.accounts', path: '/accounts', icon: ICONS.accounts },
+  { key: 'app.archive', path: '/archive', icon: ICONS.archive }
+];
+
 const ROLE_LINKS: Record<UserRole, HeaderLink[]> = {
   student: LEARNING_LINKS,
   teacher: LEARNING_LINKS,
-  manager: [
-    { key: 'app.dashboard', path: '/dashboard', exact: true, icon: ICONS.dashboard },
-    { key: 'app.meetings', path: '/meetings', icon: ICONS.meetings },
-    { key: 'app.payments', path: '/payments', icon: ICONS.payments },
-    { key: 'app.registrations', path: '/registrations', icon: ICONS.registrations },
-    { key: 'app.accounts', path: '/accounts', icon: ICONS.accounts },
-    { key: 'app.archive', path: '/archive', icon: ICONS.archive }
-  ]
+  manager: MANAGER_LINKS,
+  super_admin: MANAGER_LINKS
 };
 
 const ROLE_CTA: Record<UserRole, HeaderLink> = {
   student: { key: 'app.cta.join', path: '/meetings' },
   teacher: { key: 'app.cta.join', path: '/meetings' },
-  manager: { key: 'app.cta.create', path: '/accounts' }
+  manager: { key: 'app.cta.create', path: '/accounts' },
+  super_admin: { key: 'app.cta.create', path: '/accounts' }
 };
 
 @Component({
@@ -563,7 +590,7 @@ const ROLE_CTA: Record<UserRole, HeaderLink> = {
   templateUrl: './site-header.component.html',
   styleUrls: ['./site-header.component.scss']
 })
-export class SiteHeaderComponent implements OnDestroy {
+export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
   private readonly auth = inject(AuthService);
   private readonly changeDetector = inject(ChangeDetectorRef);
   private readonly host = inject(ElementRef<HTMLElement>);
@@ -594,6 +621,12 @@ export class SiteHeaderComponent implements OnDestroy {
     { code: 'ar', nativeName: 'العربية' }
   ];
 
+  /** Publie la langue pour `translate()`, après le rendu en cours : la page affichée se met à jour aussitôt. */
+  ngDoCheck(): void {
+    const code = this.languageCode;
+    if (code !== activeLanguage()) queueMicrotask(() => activeLanguage.set(code));
+  }
+
   @HostBinding('class.is-auth') get hostAuth(): boolean {
     return this.isLoggedIn;
   }
@@ -605,6 +638,17 @@ export class SiteHeaderComponent implements OnDestroy {
   @HostBinding('class.create-menu-open') get createMenuLayer(): boolean {
     return this.createMenuOpen;
   }
+
+  /** Première vérification du compte, puis changement de page. */
+  readonly checkingAccount = signal(false);
+  readonly navigating = signal(false);
+  private readonly loadingSubscription: Subscription;
+  private accountSubscription?: Subscription;
+  private refreshTimer?: ReturnType<typeof setInterval>;
+  private resizeObserver?: ResizeObserver;
+  private lastRefresh = 0;
+  private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
+  private readonly zone = inject(NgZone);
 
   menuOpen = false;
   userMenuOpen = false;
@@ -661,6 +705,14 @@ export class SiteHeaderComponent implements OnDestroy {
       }
     }, { allowSignalWrites: true });
     this.currentUrl = this.router.url || this.currentUrl;
+    this.loadingSubscription = this.router.events.subscribe((event) => {
+      if (event instanceof NavigationStart) this.navigating.set(true);
+      else if (
+        event instanceof NavigationEnd ||
+        event instanceof NavigationCancel ||
+        event instanceof NavigationError
+      ) this.navigating.set(false);
+    });
     this.navigationSubscription = this.router.events
       .pipe(filter((event): event is NavigationEnd => event instanceof NavigationEnd))
       .subscribe((event) => {
@@ -671,6 +723,51 @@ export class SiteHeaderComponent implements OnDestroy {
         this.closeJoinModal();
         this.closeCreateMenu();
         this.openJoinFromInviteLink(event.urlAfterRedirects);
+      });
+  }
+
+  ngOnInit(): void {
+    // jamais pendant le rendu serveur ; hors zone pour ne pas bloquer l'hydratation
+    if (!this.isBrowser) return;
+    if (this.isLoggedIn) this.syncAccount(true);
+    this.zone.runOutsideAngular(() => {
+      this.refreshTimer = setInterval(() => this.zone.run(() => this.refreshIfVisible()), 30_000);
+    });
+  }
+
+  /** Réserve la place du header fixe, à sa hauteur avant défilement. */
+  ngAfterViewInit(): void {
+    const host: HTMLElement = this.host.nativeElement;
+    const header = host.querySelector<HTMLElement>('.site-header');
+    if (!header || typeof ResizeObserver === 'undefined') return;
+    this.resizeObserver = new ResizeObserver(() => {
+      if (host.style.height && (this.isScrolled || this.menuOpen)) return;
+      host.style.height = `${header.offsetHeight}px`;
+    });
+    this.resizeObserver.observe(header);
+  }
+
+  @HostListener('window:focus')
+  @HostListener('document:visibilitychange')
+  refreshIfVisible(): void {
+    // focus et visibilité arrivent souvent ensemble : un seul appel
+    if (document.visibilityState === 'visible' && this.isLoggedIn && Date.now() - this.lastRefresh > 5000)
+      this.syncAccount();
+  }
+
+  private syncAccount(showLoader = false): void {
+    this.lastRefresh = Date.now();
+    this.checkingAccount.set(showLoader);
+    this.accountSubscription?.unsubscribe();
+    this.accountSubscription = this.auth.refreshUser()
+      .pipe(finalize(() => this.checkingAccount.set(false)))
+      .subscribe((roleChanged) => {
+        this.changeDetector.markForCheck();
+        if (!roleChanged) return;
+        this.closeMenu();
+        this.closeJoinModal();
+        this.closeCreateMenu();
+        void this.router.navigate(['/dashboard']);
       });
   }
 
@@ -730,7 +827,7 @@ export class SiteHeaderComponent implements OnDestroy {
 
   /** Le CTA "Créer" doit ouvrir le menu de création pour les managers. */
   get isCreateCta(): boolean {
-    return this.role === 'manager';
+    return this.role === 'manager' || this.role === 'super_admin';
   }
 
   get isCreateTitleValid(): boolean {
@@ -818,7 +915,8 @@ export class SiteHeaderComponent implements OnDestroy {
   @HostListener('window:scroll')
   handleWindowScroll(): void {
     if (typeof window !== 'undefined') {
-      this.isScrolled = window.scrollY > 80;
+      // deux seuils : évite le clignotement autour d'une seule valeur
+      this.isScrolled = window.scrollY > (this.isScrolled ? 20 : 80);
     }
   }
 
@@ -1396,6 +1494,10 @@ export class SiteHeaderComponent implements OnDestroy {
 
   ngOnDestroy(): void {
     this.navigationSubscription.unsubscribe();
+    this.loadingSubscription.unsubscribe();
+    this.accountSubscription?.unsubscribe();
+    this.resizeObserver?.disconnect();
+    clearInterval(this.refreshTimer);
     if (this.copyFeedbackTimer) clearTimeout(this.copyFeedbackTimer);
     if (this.languageFocusTimer) clearTimeout(this.languageFocusTimer);
     if (this.createFocusTimer) clearTimeout(this.createFocusTimer);
