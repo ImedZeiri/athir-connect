@@ -132,6 +132,16 @@ function slotsOn(s: CalendarClass['schedule'], date: Date) {
     .now { position: absolute; right: 0; left: 0; z-index: 2; height: 2px; background: #ef4444; pointer-events: none; }
     footer { border-top: 1px solid var(--border); }
     footer strong { display: inline-block; padding-left: 7px; border-left: 3px solid var(--c); font-size: .74rem; }
+    /* finitions : couleurs, ombres et survol uniquement */
+    :host { box-shadow: 0 1px 2px rgb(11 20 38 / 5%); }
+    header { background: linear-gradient(180deg, color-mix(in srgb, var(--navy) 4%, var(--surface)), var(--surface)); }
+    nav button, footer button { box-shadow: 0 1px 2px rgb(11 20 38 / 10%); }
+    nav button:not(:disabled):hover, footer button:hover { background: color-mix(in srgb, var(--navy) 9%, var(--surface)); }
+    .day.today { box-shadow: inset 0 2px 0 var(--navy); color: var(--ink); font-weight: 700; }
+    .event { box-shadow: 0 1px 2px rgb(11 20 38 / 8%); transition: background-color .15s, box-shadow .15s; }
+    .event:hover { box-shadow: 0 4px 12px rgb(11 20 38 / 16%); }
+    .now::before { content: ''; position: absolute; top: -2px; left: 0; width: 6px; height: 6px; border-radius: 50%; background: #ef4444; }
+    footer { background: color-mix(in srgb, var(--navy) 3%, var(--surface)); }
   `],
 })
 export class DashboardCalendarComponent {

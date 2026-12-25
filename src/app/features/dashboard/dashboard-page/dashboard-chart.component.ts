@@ -73,6 +73,17 @@ const COLORS = ['#111e36', '#3b82f6', '#22c55e', '#f59e0b', '#94a3b8', '#8b5cf6'
     :host { padding: 10px 12px; border-radius: 10px; } h2 { margin-bottom: 8px; font-size: .76rem; }
     .columns { height: 112px; } .ring { width: 78px; height: 78px; } .ring strong { width: 54px; height: 54px; font-size: .82rem; }
     .empty { min-height: 72px; }
+    /* finitions : couleurs, ombres et survol uniquement */
+    :host { box-shadow: 0 1px 2px rgb(11 20 38 / 5%); transition: border-color .15s, box-shadow .15s; }
+    :host:hover { border-color: color-mix(in srgb, var(--navy) 22%, var(--border)); box-shadow: 0 6px 16px rgb(11 20 38 / 7%); }
+    h2::before { content: ''; display: inline-block; width: 3px; height: .85em; margin-right: 7px; border-radius: 3px; background: var(--navy); vertical-align: -.08em; }
+    .columns i { background: linear-gradient(180deg, #5b8def, #2f5fd0); }
+    .columns li:last-child i { background: linear-gradient(180deg, color-mix(in srgb, var(--navy) 75%, #3b82f6), var(--navy)); }
+    .columns li:hover i { filter: brightness(1.15); }
+    .bars i { border-radius: inherit; background: linear-gradient(90deg, var(--navy), #3b82f6); }
+    .bars i.full { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
+    .donut-box li { border-radius: 6px; }
+    .donut-box li:hover { background: var(--navy-soft); }
   `],
 })
 export class DashboardChartComponent {

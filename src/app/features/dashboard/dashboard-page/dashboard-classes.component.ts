@@ -46,6 +46,10 @@ const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5)
     em { padding: 1px 6px; border-radius: 5px; background: var(--navy-soft); font-style: normal; font-variant-numeric: tabular-nums; }
     footer { display: flex; justify-content: space-between; color: var(--muted); font-size: .63rem; }
     p { margin: 0; padding: 16px; color: var(--muted); font-size: .7rem; }
+    /* finitions : couleurs, ombres et survol uniquement */
+    article { background: linear-gradient(160deg, color-mix(in srgb, var(--c) 6%, var(--surface)), var(--surface) 55%); box-shadow: 0 1px 2px rgb(11 20 38 / 5%); transition: box-shadow .15s; }
+    article:hover { box-shadow: 0 6px 16px rgb(11 20 38 / 8%); }
+    em { background: color-mix(in srgb, var(--c) 10%, var(--surface)); }
   `],
 })
 export class DashboardClassesComponent {

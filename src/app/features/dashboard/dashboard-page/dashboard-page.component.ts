@@ -156,13 +156,13 @@ interface Metric {
     h1 { font-size: 1.3rem; letter-spacing: -.025em; } .page-header p { margin-top: 2px; color: var(--muted); font-size: .74rem; }
     .header-tools { display: flex; flex-wrap: wrap; gap: 8px; }
     .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 10px; }
-    .stat { position: relative; display: flex; min-width: 0; flex-direction: column; gap: 6px; overflow: hidden; padding: 12px 14px; border: 1px solid var(--border); border-radius: 14px; background: linear-gradient(160deg, color-mix(in srgb, var(--c) 7%, var(--surface)), var(--surface) 60%); color: var(--ink); transition: border-color .15s, box-shadow .15s; }
+    .stat { position: relative; display: flex; min-width: 0; flex-direction: column; gap: 3px; overflow: hidden; padding: 9px 12px; border: 1px solid var(--border); border-radius: 10px; background: linear-gradient(160deg, color-mix(in srgb, var(--c) 7%, var(--surface)), var(--surface) 60%); color: var(--ink); transition: border-color .15s, box-shadow .15s; }
     .stat::before { content: ''; position: absolute; inset: 0 0 auto; height: 3px; background: var(--c); }
     .stat:hover { border-color: color-mix(in srgb, var(--c) 35%, var(--border)); box-shadow: 0 6px 16px rgb(11 20 38 / 8%); }
     .stat dt { display: flex; min-width: 0; align-items: center; gap: 8px; color: var(--ink-secondary); font-size: .7rem; font-weight: 650; line-height: 1.25; }
-    .stat-icon { display: grid; flex: none; width: 28px; height: 28px; place-items: center; border-radius: 8px; background: color-mix(in srgb, var(--c) 14%, var(--surface)); color: var(--c); }
-    .stat-icon app-meet-icon { width: 15px; height: 15px; }
-    .stat-value { font-size: 1.45rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+    .stat-icon { display: grid; flex: none; width: 20px; height: 20px; place-items: center; border-radius: 6px; background: color-mix(in srgb, var(--c) 14%, var(--surface)); color: var(--c); }
+    .stat-icon app-meet-icon { width: 12px; height: 12px; }
+    .stat-value { font-size: 1.2rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
     .stat-note { color: var(--muted); font-size: .64rem; line-height: 1.3; }
     .content { display: grid; grid-template-columns: minmax(0, 1fr) 250px; align-items: start; gap: 14px; }
     .main, .rail { display: flex; min-width: 0; flex-direction: column; gap: 10px; }
@@ -200,6 +200,18 @@ interface Metric {
     .main, .rail, .charts, .panels { gap: 10px; }
     .panel { padding: 10px 12px; border-radius: 10px; } .panel h2 { font-size: .78rem; }
     .row { padding: 6px 4px; } .row strong { font-size: .72rem; } .row small { font-size: .63rem; }
+    /* finitions : couleurs, ombres et survol uniquement */
+    .panel { box-shadow: 0 1px 2px rgb(11 20 38 / 5%); transition: border-color .15s, box-shadow .15s; }
+    .panel:hover { border-color: color-mix(in srgb, var(--navy) 22%, var(--border)); box-shadow: 0 6px 16px rgb(11 20 38 / 7%); }
+    .panel h2::before { content: ''; display: inline-block; width: 3px; height: .85em; margin-right: 7px; border-radius: 3px; background: var(--navy); vertical-align: -.08em; }
+    .row { border-radius: 8px; transition: background-color .15s; }
+    .row:hover { background: var(--navy-soft); }
+    .tag { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--navy) 12%, transparent); }
+    .chip { transition: background-color .15s, border-color .15s; }
+    .chip:hover { border-color: color-mix(in srgb, var(--navy) 35%, var(--border)); }
+    .mini-link { transition: background-color .15s; }
+    .mini-link app-meet-icon { color: #3b82f6; }
+    .spotlight { background: radial-gradient(circle at 100% 0, rgb(59 130 246 / 35%), transparent 60%), linear-gradient(145deg, var(--navy-hover), var(--navy-deep)); box-shadow: 0 8px 20px rgb(11 20 38 / 18%); }
     @media (max-width: 960px) { .content { grid-template-columns: minmax(0, 1fr); } .rail { position: static; order: -1; } .rail .panel { display: none; } }
   `],
 })
