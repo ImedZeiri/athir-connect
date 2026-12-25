@@ -64,16 +64,21 @@ export class ConfirmService {
     </div>
   `,
   styles: [`
-    .backdrop { position: fixed; inset: 0; z-index: 1400; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgb(11 20 38 / 45%); backdrop-filter: blur(2px); }
-    .dialog { width: min(420px, 100%); padding: 20px; border-radius: 16px; outline: 0; background: var(--a-surface, #fff); color: var(--ink, inherit); box-shadow: 0 30px 70px rgb(11 20 38 / 35%); }
-    h3 { margin: 0 0 8px; font-size: .9rem; }
-    p { margin: 0 0 18px; font-size: .74rem; line-height: 1.45; color: var(--a-muted, #6b7280); white-space: pre-line; overflow-wrap: anywhere; user-select: text; }
-    .actions { display: flex; justify-content: flex-end; gap: 8px; }
-    button { height: 30px; padding: 0 12px; border-radius: 8px; font: inherit; font-size: .68rem; font-weight: 650; cursor: pointer; }
+    .backdrop { position: fixed; inset: 0; z-index: 1400; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgb(11 20 38 / 45%); animation: fade .18s ease-out; }
+    .dialog { width: min(360px, 100%); padding: 15px; border-radius: 12px; outline: 0; background: var(--a-surface, #fff); color: var(--ink, inherit); box-shadow: 0 30px 70px rgb(11 20 38 / 35%); animation: pop .24s cubic-bezier(.2,.8,.2,1); }
+    h3 { margin: 0 0 5px; font-size: .84rem; }
+    p { margin: 0 0 13px; font-size: .71rem; line-height: 1.5; color: var(--a-muted, #6b7280); white-space: pre-line; overflow-wrap: anywhere; user-select: text; }
+    .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+    button { min-height: 28px; padding: 0 11px; border-radius: 7px; font: inherit; font-size: .66rem; font-weight: 650; cursor: pointer; transition: filter .16s, transform .12s; }
+    button:hover { filter: brightness(.94); }
+    button:active { transform: scale(.97); }
     .btn-cancel { border: 1px solid var(--a-border, #d1d5db); background: transparent; color: inherit; }
     .btn-ok { border: 1px solid var(--a-accent, #111e36); background: var(--a-accent, #111e36); color: #fff; }
     .btn-danger { border: 1px solid var(--a-danger, #dc2626); background: var(--a-danger, #dc2626); color: #fff; }
     button:focus-visible { outline: 2px solid var(--a-accent, #111e36); outline-offset: 2px; }
+    @keyframes fade { from { opacity: 0; } }
+    @keyframes pop { from { opacity: 0; transform: translateY(10px) scale(.96); } }
+    @media (prefers-reduced-motion: reduce) { .backdrop, .dialog, button { animation: none; transition: none; } }
   `],
 })
 export class ConfirmDialogComponent implements AfterViewInit, OnDestroy {

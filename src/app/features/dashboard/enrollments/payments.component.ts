@@ -68,29 +68,34 @@ import { ConfirmService } from './confirm-dialog';
     </ng-template>
   `,
   styles: [ENR_STYLES, `
-    :host { display: flex; min-height: 0; flex-direction: column; gap: 6px; margin-top: 4px; }
-    .totals { display: flex; flex-wrap: wrap; margin: 0; gap: 1px; overflow: hidden; border: 1px solid var(--border); border-radius: 12px; background: var(--border); }
-    .totals > div { display: flex; flex: 1; align-items: baseline; gap: 3px; padding: 10px 12px; flex-direction: column; background: var(--surface); }
-    .totals dt { color: var(--muted); font-size: .68rem; }
-    .totals dd { margin: 0; font-size: 1.05rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+    :host { display: flex; min-height: 0; flex-direction: column; gap: 7px; margin-top: 7px; }
+    .totals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; border: 1px solid var(--border); border-radius: 8px; }
+    .totals > div { display: flex; min-width: 0; flex-direction: column; padding: 5px 9px; }
+    .totals > div + div { border-left: 1px solid var(--border); }
+    .totals dt { color: var(--muted); font-size: .6rem; font-weight: 600; }
+    .totals dd { margin: 0; font-size: .86rem; font-weight: 800; font-variant-numeric: tabular-nums; }
     .totals .good dd { color: var(--ok); }
-    .service { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
-    summary { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; cursor: pointer; list-style: none; }
+    h3 { margin-top: 2px; }
+    .service { flex-shrink: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); transition: border-color .18s, box-shadow .18s; }
+    .service[open] { border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); box-shadow: 0 6px 18px rgb(17 30 54 / 8%); }
+    summary { display: flex; flex-direction: column; gap: 3px; padding: 6px 10px; cursor: pointer; list-style: none; transition: background .16s; }
+    summary:hover { background: var(--hover); }
     summary::-webkit-details-marker { display: none; }
     .title, .info { display: flex; align-items: center; gap: 8px; }
-    .title b { flex: 1; min-width: 0; font-size: .76rem; font-weight: 600; overflow-wrap: anywhere; }
-    .title::after { content: '▾'; color: var(--muted); }
-    .service[open] .title::after { content: '▴'; }
-    .content { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--border); }
+    .title b { flex: 1; min-width: 0; font-size: .71rem; font-weight: 650; overflow-wrap: anywhere; }
+    .title::after { content: ''; width: 6px; height: 6px; margin: 0 3px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); transition: transform .22s; }
+    .service[open] .title::after { transform: rotate(225deg); }
+    .content { display: flex; flex-direction: column; gap: 6px; padding: 7px 10px; border-top: 1px solid var(--border); animation: rise .2s ease-out; }
     .content p { margin: 0; }
-    .tranche { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; padding: 6px 10px; border-radius: 8px; background: var(--hover); }
-    .new { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 6px; }
-    .new label { display: flex; min-width: 0; flex-direction: column; gap: 1px; color: var(--muted); font-size: .68rem; font-weight: 600; }
+    .tranche { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 8px; border-radius: 7px; background: var(--hover); }
+    .info b { font-size: .74rem; font-variant-numeric: tabular-nums; }
+    .new { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .new label { display: flex; min-width: 0; flex-direction: column; gap: 2px; color: var(--muted); font-size: .61rem; font-weight: 600; }
     .new input, .new select { width: 100%; min-width: 0; }
     .wide { grid-column: 1 / -1; }
     .chip input { position: absolute; width: 1px; height: 1px; opacity: 0; }
     .chip:focus-within { outline: 2px solid var(--accent); }
-    .error { margin: 0; color: var(--danger); }
+    .error { margin: 0; color: var(--danger); animation: rise .18s ease-out; }
   `],
 })
 export class PaymentsComponent {

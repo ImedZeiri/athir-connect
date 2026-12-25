@@ -20,7 +20,10 @@ import { ConfirmService } from './confirm-dialog';
     </div>
     @if (message()) { <p role="status">{{ message() }}</p> }
   `,
-  styles: [ENR_STYLES, `:host { display: flex; flex-direction: column; gap: 8px; } p { margin: 0; user-select: text; }`],
+  styles: [ENR_STYLES, `
+    :host { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--hover); }
+    p { margin: 0; padding: 8px 11px; border-radius: 9px; background: var(--surface); overflow-wrap: anywhere; user-select: text; animation: rise .2s ease-out; }
+  `],
 })
 export class StudentAccountComponent implements OnInit {
   @Input({ required: true }) r!: Registration;

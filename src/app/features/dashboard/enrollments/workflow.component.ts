@@ -67,33 +67,37 @@ const clip = signal<{ from: number; name: string; steps: Step[] } | null>(null);
     }
   `,
   styles: [ENR_STYLES, `
-    :host { display: flex; min-height: 0; flex-direction: column; gap: 6px; }
-    .summary .grow { display: flex; align-items: baseline; }
-    .summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
-    .summary strong { margin-left: 6px; font-size: 1.05rem; font-weight: 800; }
+    :host { display: flex; min-height: 0; flex-direction: column; gap: 8px; }
+    .summary { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--hover); }
+    .summary .grow { display: flex; flex-direction: column; gap: 0; }
+    .summary strong { font-size: .95rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .summary .track { background: var(--surface); }
     ol { margin: 0; padding: 0; list-style: none; }
-    li:not(.empty) { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; padding-bottom: 6px; }
-    li:not(.empty):not(:last-child)::before { content: ''; position: absolute; top: 28px; bottom: 0; left: 8px; width: 1px; background: var(--border); }
-    .num { display: grid; width: 20px; height: 20px; margin-top: 8px; place-items: center; border: 1px solid var(--border); border-radius: 50%; font-size: .6rem; font-weight: 700; }
+    li:not(.empty) { position: relative; display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 7px; padding-bottom: 6px; animation: rise .22s ease-out; }
+    li:not(.empty):not(:last-child)::before { content: ''; position: absolute; top: 28px; bottom: 0; left: 8px; width: 2px; background: var(--border); }
+    li.done:not(:last-child)::before { background: var(--ok) !important; }
+    .num { display: grid; width: 18px; height: 18px; margin-top: 9px; place-items: center; border: 1.5px solid var(--border); border-radius: 50%; font-size: .56rem; font-weight: 750; transition: background .2s, border-color .2s, color .2s; }
     .done .num { border-color: var(--ok); background: var(--ok); color: #fff; }
     .late .num { border-color: var(--danger); color: var(--danger); }
-    .step { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+    .step { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 5px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); transition: border-color .18s, box-shadow .18s; }
+    .step:focus-within { border-color: var(--accent); box-shadow: 0 6px 18px rgb(17 30 54 / 9%); }
     .late .step { border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); }
-    .top { display: flex; flex-basis: 100%; align-items: center; gap: 1px; }
-    .top .name { flex: 1; min-width: 0; font-weight: 600; }
+    .top { display: flex; min-width: 0; flex-basis: 100%; align-items: center; gap: 2px; }
+    .top .name { flex: 1; width: 0; min-width: 0; margin-right: 4px; font-weight: 650; }
     .top .name.invalid { border-color: var(--danger) !important; }
-    .icon { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--muted); cursor: pointer; }
+    .icon { flex: none; width: 23px; height: 23px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); font-size: .7rem; cursor: pointer; transition: background .16s, color .16s; }
     .icon:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
     .icon:disabled { opacity: .3; cursor: default; }
     .icon.danger:hover { background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); }
-    .fields { display: flex; flex: 1 1 300px; flex-wrap: wrap; gap: 4px 8px; }
-    .fields label { display: flex; flex: 1 1 140px; min-width: 0; align-items: center; gap: 4px; color: var(--muted); font-size: .68rem; font-weight: 600; }
-    .fields input { flex: 1; width: 100%; min-width: 0; }
-    .state { display: flex; align-items: center; gap: 6px; margin-left: auto; }
-    .check { display: flex; align-items: center; gap: 6px; }
+    .fields { display: flex; flex: 1 1 100%; flex-wrap: wrap; gap: 6px; }
+    .fields label { display: flex; flex: 1 1 130px; min-width: 0; align-items: center; gap: 5px; color: var(--muted); font-size: .61rem; font-weight: 600; }
+    .fields input { flex: 1; width: 0; min-width: 0; }
+    .state { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 8px; }
+    .check { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+    .check input { width: 13px; height: 13px; accent-color: var(--ok); }
     summary { cursor: pointer; }
-    details .row { margin-top: 4px; }
-    .save { position: sticky; bottom: -8px; padding: 9px 12px; border: 1px solid var(--accent); border-radius: 10px; background: var(--canvas); }
+    details .row { margin-top: 8px; }
+    .save { position: sticky; z-index: 1; bottom: -10px; padding: 7px 9px; border: 1px solid var(--accent); border-radius: 8px; background: var(--surface); box-shadow: 0 -6px 22px rgb(17 30 54 / 12%); animation: rise .2s ease-out; }
   `],
 })
 export class WorkflowComponent implements OnChanges {

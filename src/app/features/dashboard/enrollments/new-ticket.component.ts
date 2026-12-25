@@ -31,11 +31,12 @@ const TICKETS_API = 'https://athir-api.vercel.app/api/registrations';
     }
   `,
   styles: [ENR_STYLES, `
-    :host { display: flex; flex-direction: column; gap: 4px; padding-bottom: 5px; }
-    .add { border-style: dashed; }
-    select { width: 100%; min-width: 0; }
+    :host { display: flex; flex: none; flex-direction: column; gap: 4px; padding-bottom: 5px; }
+    .add { border-style: dashed; background: transparent; }
+    select { width: 100%; min-width: 0; animation: rise .2s ease-out; }
+    .row { animation: rise .24s ease-out; }
     .row .chip { flex: 1; }
-    p { margin: 0; color: var(--danger); font-size: .75rem; }
+    p { margin: 0; color: var(--danger); font-size: .66rem; }
   `],
 })
 export class NewTicketComponent {
