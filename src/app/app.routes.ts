@@ -136,22 +136,18 @@ export const routes: Routes = [
     data: { titleKey: 'app.recordings' },
   },
   {
-    path: 'payments',
-    canActivate: [authGuard],
-    loadComponent: () =>
-      import('./features/dashboard/payments/payments.component').then(
-        (m) => m.PaymentsComponent,
-      ),
-    data: { titleKey: 'app.payments' },
-  },
-  {
     path: 'registrations',
-    canActivate: [authGuard],
+    canActivate: [authGuard, managerGuard],
     loadComponent: () =>
-      import('./features/dashboard/registrations/registrations.component').then(
-        (m) => m.RegistrationsComponent,
+      import('./features/dashboard/enrollments/enrollments.component').then(
+        (m) => m.EnrollmentsComponent,
       ),
     data: { titleKey: 'app.registrations' },
+  },
+  {
+    path: 'payments',
+    redirectTo: 'registrations',
+    pathMatch: 'full',
   },
   {
     path: 'accounts',
