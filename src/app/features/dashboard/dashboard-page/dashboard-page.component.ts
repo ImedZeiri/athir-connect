@@ -556,10 +556,9 @@ export class DashboardPageComponent implements OnInit {
         'Encaissé ce mois',
         loaded(
           this.regs(),
-          (regs) =>
-            regs
-              .flatMap((r) => r.payments)
-              .filter((p) => p.status === 'paid' && p.createdAt?.startsWith(month))
+          () =>
+            this.paid()
+              .filter((p) => p.createdAt?.startsWith(month))
               .reduce((s, p) => s + p.amount, 0) + ' TND',
         ),
         'Paiements saisis ce mois et encaissés',
@@ -590,23 +589,6 @@ export class DashboardPageComponent implements OnInit {
   readonly mainPanels = computed<Panel[]>(() => {
     const map = <T>(data: T[] | null | undefined, fn: (d: T) => Row) =>
       data && data.map(fn);
-    const chats: Panel = {
-      title: 'Conversations récentes',
-      empty: 'Aucune conversation. Démarrez-en une dans la messagerie.',
-      link: ROUTES.chat,
-      rows: map(
-        this.conversations() &&
-          [...this.conversations()!]
-            .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-            .slice(0, 4),
-        (c) => ({
-          key: c.id,
-          title: c.title,
-          sub: c.kind === 'direct' ? 'Discussion directe' : 'Groupe',
-        }),
-      ),
-    };
-
     if (!this.isAdmin()) {
       return [
         {
@@ -618,7 +600,6 @@ export class DashboardPageComponent implements OnInit {
             (r) => ({ key: r.id, title: r.title, sub: `${r.host}, ${r.date}` }),
           ),
         },
-        chats,
       ];
     }
 
@@ -709,7 +690,7 @@ export class DashboardPageComponent implements OnInit {
               ],
       });
     }
-    return [...panels, chats];
+    return panels;
   });
 
   private sitePanelRows(): Row[] | null | undefined {
@@ -738,16 +719,8 @@ export class DashboardPageComponent implements OnInit {
       link: to,
       action: null as (() => void) | null,
     });
-    const chat = {
-      title: 'Messages',
-      icon: 'chat' as IconName,
-      link: '',
-      action: () => this.chatState.open(),
-    };
-    const common = [
-      link('Réunions', 'calendar', ROUTES.meetings),
-      chat,
-    ];
+    const chat = { title: 'Messages', icon: 'chat' as IconName, link: '', action: () => this.chatState.open() };
+    const common = [link('Réunions', 'calendar', ROUTES.meetings), chat];
     if (!this.isAdmin())
       return [...common, link('Enregistrements', 'camera', ROUTES.recordings)];
     const admin = [
@@ -756,11 +729,7 @@ export class DashboardPageComponent implements OnInit {
       link('Utilisateurs', 'users', ROUTES.users),
     ];
     return this.role() === 'super_admin'
-      ? [
-          ...admin,
-          link('Archive', 'file', ROUTES.archive),
-          link('Site public', 'pen', ROUTES.site),
-        ]
+      ? [...admin, link('Archive', 'file', ROUTES.archive), link('Site public', 'pen', ROUTES.site)]
       : admin;
   });
 
