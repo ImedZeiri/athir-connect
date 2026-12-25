@@ -2,11 +2,11 @@ import { HttpClient } from '@angular/common/http';
 import { Component, Input, inject, signal } from '@angular/core';
 import { AccountsService } from '../../../core/services/accounts.service';
 import { EnrollmentsService } from '../../../core/services/enrollments.service';
-import { MEETING_THEME } from '../shared/meetings-shared';
 import { ENR_STYLES } from './enrollments.styles';
+import { ConfirmService } from './confirm-dialog';
 
 /** À VÉRIFIER : route de création des inscriptions côté NestJS. */
-const TICKETS_API = 'https://athir-api.vercel.app/api/enrollments';
+const TICKETS_API = 'https://athir-api.vercel.app/api/registrations';
 
 @Component({
   selector: 'app-new-ticket',
@@ -30,11 +30,12 @@ const TICKETS_API = 'https://athir-api.vercel.app/api/enrollments';
       @if (error()) { <p role="alert">{{ error() }}</p> }
     }
   `,
-  styles: [MEETING_THEME, ENR_STYLES, `
-    :host { display: flex; flex-direction: column; gap: 4px; padding: 0 0 6px; background: transparent; }
-    .add { justify-content: center; border-style: dashed; }
-    select { width: 100%; }
-    p { margin: 0; color: #b91c1c; font-size: .68rem; }
+  styles: [ENR_STYLES, `
+    :host { display: flex; flex-direction: column; gap: 4px; padding-bottom: 5px; }
+    .add { border-style: dashed; }
+    select { width: 100%; min-width: 0; }
+    .row .chip { flex: 1; }
+    p { margin: 0; color: var(--danger); font-size: .75rem; }
   `],
 })
 export class NewTicketComponent {
@@ -43,6 +44,7 @@ export class NewTicketComponent {
   private readonly http = inject(HttpClient);
   private readonly accounts = inject(AccountsService);
   private readonly svc = inject(EnrollmentsService);
+  private readonly dialog = inject(ConfirmService);
   readonly open = signal(false);
   readonly busy = signal(false);
   readonly error = signal('');
@@ -61,9 +63,10 @@ export class NewTicketComponent {
     this.open.set(true);
     this.accounts.load().subscribe({ error: () => this.error.set('Chargement des élèves impossible.') });
   }
-  create() {
+  async create() {
     const s = this.freeStudents().find(a => a.id === this.studentId());
-    if (!s) return;
+    if (!s || this.busy()) return;
+    if (!(await this.dialog.ask({ title: 'Créer le ticket', message: `Créer un dossier pour ${s.name} en « ${this.formation()} » ?`, confirmLabel: 'Créer' }))) return;
     this.busy.set(true);
     this.error.set('');
     this.http.post(TICKETS_API, { studentId: s.id, name: s.name, email: s.email, phone: s.phone, service: this.formation(), listId: this.listId }).subscribe({

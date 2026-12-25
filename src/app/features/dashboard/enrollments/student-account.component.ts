@@ -1,8 +1,8 @@
 import { Component, Input, OnInit, inject, signal } from '@angular/core';
 import { AccountsService } from '../../../core/services/accounts.service';
 import { Registration } from '../../../core/services/enrollments.service';
-import { MEETING_THEME } from '../shared/meetings-shared';
 import { ENR_STYLES } from './enrollments.styles';
+import { ConfirmService } from './confirm-dialog';
 
 @Component({
   selector: 'app-student-account',
@@ -20,7 +20,7 @@ import { ENR_STYLES } from './enrollments.styles';
     </div>
     @if (message()) { <p role="status">{{ message() }}</p> }
   `,
-  styles: [MEETING_THEME, ENR_STYLES, `:host { display: flex; flex-direction: column; gap: 6px; background: transparent; } p { margin: 0; }`],
+  styles: [ENR_STYLES, `:host { display: flex; flex-direction: column; gap: 8px; } p { margin: 0; user-select: text; }`],
 })
 export class StudentAccountComponent implements OnInit {
   @Input({ required: true }) r!: Registration;
@@ -28,10 +28,13 @@ export class StudentAccountComponent implements OnInit {
   readonly classId = signal(0);
   readonly busy = signal(false);
   readonly message = signal('');
+  private readonly dialog = inject(ConfirmService);
 
   ngOnInit() { this.accounts.loadClasses().subscribe(); }
 
-  assign() {
+  async assign() {
+    const name = this.accounts.classes().find(c => c.id === this.classId())?.name ?? '';
+    if (this.busy() || !(await this.dialog.ask({ title: 'Affecter à la classe', message: `Affecter ${this.r.name} à la classe « ${name} » ? Un compte élève sera créé s’il n’existe pas.`, confirmLabel: 'Affecter' }))) return;
     this.busy.set(true);
     this.message.set('');
     this.accounts.ensureStudent({ name: this.r.name, email: this.r.email, phone: this.r.phone || undefined, classId: this.classId() }).subscribe({

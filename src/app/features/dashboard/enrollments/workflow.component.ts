@@ -1,8 +1,8 @@
 import { Component, ElementRef, Input, OnChanges, inject, signal } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { EnrollmentsService, Registration, Step, stepViews } from '../../../core/services/enrollments.service';
-import { MEETING_THEME } from '../shared/meetings-shared';
 import { ENR_STYLES } from './enrollments.styles';
+import { ConfirmService } from './confirm-dialog';
 
 const clip = signal<{ from: number; name: string; steps: Step[] } | null>(null);
 
@@ -55,63 +55,51 @@ const clip = signal<{ from: number; name: string; steps: Step[] } | null>(null);
       <summary class="muted">Enregistrer comme modèle</summary>
       <div class="row">
         <input #name class="grow" placeholder="Nom du modèle" aria-label="Nom du modèle" />
-        <button class="chip" [disabled]="!valid() || !draft.length" (click)="name.value.trim() && svc.saveTemplate(name.value.trim(), draft); name.value = ''">Enregistrer le modèle</button>
+        <button class="chip" [disabled]="!valid() || !draft.length" (click)="saveAsTemplate(name)">Enregistrer le modèle</button>
       </div>
     </details>
     @if (dirty()) {
       <div class="row save" role="status">
         <span class="grow">{{ valid() ? 'Modifications non enregistrées' : 'Donnez un nom à chaque étape et un montant positif ou nul' }}</span>
-        <button class="chip" (click)="reset()">Annuler</button>
+        <button class="chip" (click)="discard()">Annuler</button>
         <button class="btn btn-primary" [disabled]="!valid()" (click)="svc.setWorkflow(r.id, draft)">Enregistrer le parcours</button>
       </div>
     }
   `,
-  styles: [MEETING_THEME, ENR_STYLES, `
-    :host { display: flex; min-height: 0; flex-direction: column; gap: 12px; background: transparent; }
-    .summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 11px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--navy-soft); }
-    .summary strong { display: block; font-size: 1.1rem; }
+  styles: [ENR_STYLES, `
+    :host { display: flex; min-height: 0; flex-direction: column; gap: 6px; }
+    .summary .grow { display: flex; align-items: baseline; }
+    .summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+    .summary strong { margin-left: 6px; font-size: 1.05rem; font-weight: 800; }
     ol { margin: 0; padding: 0; list-style: none; }
-    li:not(.empty) { position: relative; display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 9px; padding-bottom: 10px; }
-    li:not(.empty):not(:last-child)::before { content: ''; position: absolute; top: 30px; bottom: 2px; left: 12px; width: 2px; background: var(--border); }
-    .num { display: grid; width: 26px; height: 26px; margin-top: 8px; place-items: center; border: 2px solid var(--border); border-radius: 50%; font-size: .66rem; font-weight: 800; }
-    .done .num { border-color: #15803d; background: #15803d; color: #fff; }
-    .late .num { border-color: #b91c1c; color: #b91c1c; }
-    .step { display: flex; flex-direction: column; gap: 8px; padding: 9px 10px; border: 1px solid var(--border); border-radius: 11px; }
-    .late .step { border-color: #fca5a5; }
-    .top { display: flex; align-items: center; gap: 2px; }
-    .top .name { flex: 1; min-width: 0; font-weight: 700; }
-    .icon { width: 26px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; }
-    .icon:disabled { opacity: .3; }
-    .icon.danger { color: #b91c1c; }
-    .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-    .fields label { display: flex; min-width: 0; flex-direction: column; gap: 3px; color: var(--muted); font-size: .62rem; font-weight: 650; }
-    .fields input:not([type=checkbox]) { width: 100%; min-width: 0; }
-    .state { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    li:not(.empty) { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; padding-bottom: 6px; }
+    li:not(.empty):not(:last-child)::before { content: ''; position: absolute; top: 28px; bottom: 0; left: 8px; width: 1px; background: var(--border); }
+    .num { display: grid; width: 20px; height: 20px; margin-top: 8px; place-items: center; border: 1px solid var(--border); border-radius: 50%; font-size: .6rem; font-weight: 700; }
+    .done .num { border-color: var(--ok); background: var(--ok); color: #fff; }
+    .late .num { border-color: var(--danger); color: var(--danger); }
+    .step { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+    .late .step { border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); }
+    .top { display: flex; flex-basis: 100%; align-items: center; gap: 1px; }
+    .top .name { flex: 1; min-width: 0; font-weight: 600; }
+    .top .name.invalid { border-color: var(--danger) !important; }
+    .icon { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--muted); cursor: pointer; }
+    .icon:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
+    .icon:disabled { opacity: .3; cursor: default; }
+    .icon.danger:hover { background: color-mix(in srgb, var(--danger) 12%, transparent); color: var(--danger); }
+    .fields { display: flex; flex: 1 1 300px; flex-wrap: wrap; gap: 4px 8px; }
+    .fields label { display: flex; flex: 1 1 140px; min-width: 0; align-items: center; gap: 4px; color: var(--muted); font-size: .68rem; font-weight: 600; }
+    .fields input { flex: 1; width: 100%; min-width: 0; }
+    .state { display: flex; align-items: center; gap: 6px; margin-left: auto; }
     .check { display: flex; align-items: center; gap: 6px; }
-    .empty { padding: 20px 10px; border: 1px dashed var(--border); border-radius: 11px; color: var(--muted); text-align: center; }
-    .top .name.invalid { border-color: #b91c1c; }
-    .icon { width: 32px; height: 34px; }
     summary { cursor: pointer; }
-    details .row { margin-top: 8px; }
-    .save { position: sticky; bottom: -14px; padding: 9px 10px; border: 1px solid var(--navy); border-radius: 10px; background: var(--surface); box-shadow: 0 -4px 16px rgb(17 30 54 / 12%); }
-
-    :host { gap: 6px; }
-    .summary { gap: 4px; padding: 4px 0 6px; border-width: 0 0 1px; border-radius: 0; background: none; }
-    .summary strong { font-size: .86rem; }
-    li:not(.empty) { grid-template-columns: 18px minmax(0, 1fr); gap: 6px; padding-bottom: 4px; }
-    li:not(.empty):not(:last-child)::before { top: 24px; left: 8px; width: 1px; }
-    .num { width: 18px; height: 18px; margin-top: 6px; border-width: 1px; font-size: .58rem; }
-    .step { gap: 4px; padding: 5px 6px; border-radius: 4px; }
-    .fields { gap: 4px; }
-    .fields label { flex-direction: row; align-items: center; gap: 5px; }
-    .icon { width: 24px; height: 26px; }
-    .empty { padding: 10px; border-radius: 4px; }
-    .save { padding: 5px 8px; border-radius: 4px; box-shadow: none; }
+    details .row { margin-top: 4px; }
+    .save { position: sticky; bottom: -8px; padding: 9px 12px; border: 1px solid var(--accent); border-radius: 10px; background: var(--canvas); }
   `],
 })
 export class WorkflowComponent implements OnChanges {
   @Input({ required: true }) r!: Registration;
   readonly svc = inject(EnrollmentsService);
+  private readonly dialog = inject(ConfirmService);
   draft: Step[] = [];
   private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
 
@@ -120,9 +108,37 @@ export class WorkflowComponent implements OnChanges {
     // le curseur va directement dans le nom de la nouvelle étape
     setTimeout(() => this.host.nativeElement.querySelector<HTMLInputElement>('li:last-child .name')?.focus());
   }
-  remove(i: number, covered: number) {
-    if (covered > 0 && !confirm('Cette étape a déjà des paiements. La retirer ?')) return;
-    this.draft.splice(i, 1);
+  /** Paiements saisis (quel que soit leur état) sur l'une de ces étapes. */
+  private linked(steps: Step[]) {
+    const ids = new Set(steps.map(s => (s as { id?: string }).id).filter(Boolean));
+    return this.r.payments.filter(p => !!p.stepId && ids.has(p.stepId)).length;
+  }
+  /** Un modèle ou une copie ne reprend ni identifiant, ni échéance, ni avancement. */
+  private blank(steps: Step[]): Step[] {
+    return steps.map(({ label, amount }) => ({ label, amount }));
+  }
+  saveAsTemplate(input: HTMLInputElement) {
+    const name = input.value.trim();
+    if (!name || !this.draft.length || !this.valid()) return;
+    this.svc.saveTemplate(name, this.blank(this.draft));
+    input.value = '';
+  }
+  async remove(i: number, covered: number) {
+    const step = this.draft[i];
+    const linked = this.linked([step]);
+    const ok = await this.dialog.ask({
+      title: 'Retirer l’étape',
+      message: (covered > 0 ? `Attention : ${covered / 1000} TND sont déjà payés sur cette étape. ` : '')
+        + (linked ? `${linked} paiement(s) lui sont rattachés. ` : '')
+        + `L’étape « ${step.label.trim() || 'sans nom'} » sera retirée du parcours.`,
+      confirmLabel: 'Retirer',
+      tone: 'danger',
+    });
+    const at = this.draft.indexOf(step);
+    if (ok && at >= 0) this.draft.splice(at, 1);
+  }
+  async discard() {
+    if (await this.dialog.ask({ title: 'Annuler les modifications', message: 'Le parcours reviendra à sa dernière version enregistrée.', confirmLabel: 'Abandonner les modifications', tone: 'danger' })) this.reset();
   }
 
   readonly clip = clip;
@@ -144,10 +160,13 @@ export class WorkflowComponent implements OnChanges {
   total() { return this.draft.reduce((s, x) => s + x.amount, 0); }
   copied() { return clip()?.from === this.r.id; }
   /** On copie les étapes et les montants, pas les dates ni l’avancement. */
-  copy() { clip.set({ from: this.r.id, name: this.r.name, steps: this.draft.map(({ label, amount }) => ({ label, amount })) }); }
-  paste() {
+  copy() { clip.set({ from: this.r.id, name: this.r.name, steps: this.blank(this.draft) }); }
+  async paste() {
     const c = clip();
-    if (c && (!this.draft.length || confirm('Remplacer les étapes actuelles ?'))) this.draft = structuredClone(c.steps);
+    if (!c) return;
+    if (this.draft.length && !(await this.dialog.ask({ title: 'Remplacer le parcours', message: `Les étapes actuelles seront remplacées par celles de ${c.name}.`
+      + (this.linked(this.draft) ? ` Attention : ${this.linked(this.draft)} paiement(s) ne seront plus rattachés à une étape.` : ''), confirmLabel: 'Remplacer', tone: 'danger' }))) return;
+    this.draft = this.blank(c.steps);
   }
   views() { return stepViews(this.r, this.draft); }
   valid() { return this.draft.every(s => s.label.trim() && s.amount >= 0); }
@@ -155,6 +174,6 @@ export class WorkflowComponent implements OnChanges {
   move(i: number, d: number) { [this.draft[i], this.draft[i + d]] = [this.draft[i + d], this.draft[i]]; }
   apply(id: string) {
     const t = this.svc.templates().find(x => x.id === Number(id));
-    if (t) this.draft.push(...structuredClone(t.steps));
+    if (t) this.draft.push(...this.blank(t.steps));
   }
 }

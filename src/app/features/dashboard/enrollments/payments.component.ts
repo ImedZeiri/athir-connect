@@ -1,8 +1,8 @@
 import { Component, Input, inject } from '@angular/core';
 import { DecimalPipe, NgTemplateOutlet } from '@angular/common';
 import { EnrollmentsService, PaymentMethod, PaymentStatus, Registration, stepViews } from '../../../core/services/enrollments.service';
-import { MEETING_THEME } from '../shared/meetings-shared';
 import { ENR_STYLES } from './enrollments.styles';
+import { ConfirmService } from './confirm-dialog';
 
 @Component({
   selector: 'app-payments',
@@ -54,63 +54,49 @@ import { ENR_STYLES } from './enrollments.styles';
         </div>
         <div class="row">
           @if (p.status === 'pending') {
-            <button class="chip on" (click)="set(p.id, 'paid')">Marquer payé</button>
-            <button class="chip" (click)="set(p.id, 'failed')">Marquer échoué</button>
+            <button class="chip on" (click)="markPaid(p)">Marquer payé</button>
+            <button class="chip" (click)="markFailed(p)">Marquer échoué</button>
           }
           @if (p.status === 'failed') { <button class="chip" (click)="set(p.id, 'pending')">Relancer</button> }
-          @if (p.status === 'paid') { <button class="chip danger" (click)="refund(p.id)">Rembourser</button> }
+          @if (p.status === 'paid') { <button class="chip danger" (click)="refund(p)">Rembourser</button> }
           @if (p.proofKey) { <button class="chip" (click)="svc.openProof(r.id, p.id)">Voir la pièce jointe</button> }
           <label class="chip">{{ p.proofKey ? 'Remplacer l’image' : 'Joindre une image' }}
-            <input type="file" accept="image/jpeg,image/png,image/webp" (change)="attach(p.id, $event)" />
+            <input type="file" accept="image/jpeg,image/png,image/webp" (change)="attach(p, $event)" />
           </label>
         </div>
       </div>
     </ng-template>
   `,
-  styles: [MEETING_THEME, ENR_STYLES, `
-    :host { display: flex; min-height: 0; flex-direction: column; gap: 10px; margin-top: 8px; background: transparent; }
-    .totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 6px; margin: 0; }
-    .totals > div { padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; }
-    .totals dt { color: var(--muted); font-size: .6rem; }
-    .totals dd { margin: 1px 0 0; font-size: 1.05rem; font-weight: 800; }
-    .totals .good { border-color: #86efac; background: #f0fdf4; color: #15803d; }
-    .service { border: 1px solid var(--border); border-radius: 12px; }
-    summary { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; cursor: pointer; list-style: none; }
+  styles: [ENR_STYLES, `
+    :host { display: flex; min-height: 0; flex-direction: column; gap: 6px; margin-top: 4px; }
+    .totals { display: flex; flex-wrap: wrap; margin: 0; gap: 1px; overflow: hidden; border: 1px solid var(--border); border-radius: 12px; background: var(--border); }
+    .totals > div { display: flex; flex: 1; align-items: baseline; gap: 3px; padding: 10px 12px; flex-direction: column; background: var(--surface); }
+    .totals dt { color: var(--muted); font-size: .68rem; }
+    .totals dd { margin: 0; font-size: 1.05rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .totals .good dd { color: var(--ok); }
+    .service { border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+    summary { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; cursor: pointer; list-style: none; }
     summary::-webkit-details-marker { display: none; }
     .title, .info { display: flex; align-items: center; gap: 8px; }
-    .title b { flex: 1; min-width: 0; font-size: .76rem; overflow-wrap: anywhere; }
+    .title b { flex: 1; min-width: 0; font-size: .76rem; font-weight: 600; overflow-wrap: anywhere; }
     .title::after { content: '▾'; color: var(--muted); }
     .service[open] .title::after { content: '▴'; }
-    .content { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); }
+    .content { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--border); }
     .content p { margin: 0; }
-    .tranche { display: flex; flex-direction: column; gap: 7px; padding: 8px 10px; border-radius: 10px; background: var(--navy-soft); }
-    .info .badge { margin-left: auto; }
-    .new { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding-top: 4px; }
-    .new label { display: flex; min-width: 0; flex-direction: column; gap: 3px; color: var(--muted); font-size: .62rem; font-weight: 650; }
-    .new input:not([type=checkbox]), .new select { width: 100%; min-width: 0; }
+    .tranche { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; padding: 6px 10px; border-radius: 8px; background: var(--hover); }
+    .new { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 6px; }
+    .new label { display: flex; min-width: 0; flex-direction: column; gap: 1px; color: var(--muted); font-size: .68rem; font-weight: 600; }
+    .new input, .new select { width: 100%; min-width: 0; }
     .wide { grid-column: 1 / -1; }
     .chip input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-    .chip:focus-within { outline: 2px solid var(--navy); }
-    .empty { padding: 20px 10px; border: 1px dashed var(--border); border-radius: 11px; color: var(--muted); text-align: center; }
-    .error { margin: 0; color: #b91c1c; }
-
-    :host { gap: 6px; margin-top: 4px; }
-    .totals { display: flex; flex-wrap: wrap; gap: 0; border-block: 1px solid var(--border); }
-    .totals > div { display: flex; flex: 1; align-items: baseline; gap: 6px; padding: 4px 8px; border: 0; border-radius: 0; }
-    .totals dd { margin: 0; font-size: .8rem; }
-    .totals .good { background: none; }
-    .service { border-width: 0 0 1px; border-radius: 0; }
-    summary { gap: 3px; padding: 6px 2px; }
-    .content { gap: 4px; padding: 6px 2px; border: 0; }
-    .tranche { flex-direction: row; flex-wrap: wrap; justify-content: space-between; gap: 4px; padding: 4px 8px; border-radius: 4px; }
-    .info .badge { margin-left: 0; }
-    .new { gap: 4px; padding-top: 0; }
-    .empty { padding: 10px; border-radius: 4px; }
+    .chip:focus-within { outline: 2px solid var(--accent); }
+    .error { margin: 0; color: var(--danger); }
   `],
 })
 export class PaymentsComponent {
   @Input({ required: true }) r!: Registration;
   readonly svc = inject(EnrollmentsService);
+  private readonly dialog = inject(ConfirmService);
   readonly methods: PaymentMethod[] = ['Espèces', 'Virement', 'Carte', 'Chèque'];
   readonly labels = { pending: 'En attente', paid: 'Payé', failed: 'Échoué', refunded: 'Remboursé' };
 
@@ -143,11 +129,22 @@ export class PaymentsComponent {
     this.svc.addPayment(this.r.id, millimes, method as PaymentMethod, i, input.files?.[0]);
     input.value = '';
   }
-  attach(paymentId: number, e: Event) {
+  async attach(p: { id: number; proofKey?: unknown }, e: Event) {
     const input = e.target as HTMLInputElement;
-    if (input.files?.[0]) this.svc.addProof(this.r.id, paymentId, input.files[0]);
+    const file = input.files?.[0];
     input.value = '';
+    if (!file) return;
+    if (p.proofKey && !(await this.dialog.ask({ title: 'Remplacer l’image', message: `L’image actuelle sera remplacée par « ${file.name} ».`, confirmLabel: 'Remplacer', tone: 'danger' }))) return;
+    this.svc.addProof(this.r.id, p.id, file);
+  }
+  async markPaid(p: { id: number; amount: number }) {
+    if (await this.dialog.ask({ title: 'Marquer payé', message: `Confirmer la réception de ${p.amount / 1000} TND de ${this.r.name} ?`, confirmLabel: 'Marquer payé' })) this.set(p.id, 'paid');
+  }
+  async markFailed(p: { id: number; amount: number }) {
+    if (await this.dialog.ask({ title: 'Marquer échoué', message: `Le paiement de ${p.amount / 1000} TND sera marqué comme échoué.`, confirmLabel: 'Marquer échoué', tone: 'danger' })) this.set(p.id, 'failed');
+  }
+  async refund(p: { id: number; amount: number }) {
+    if (await this.dialog.ask({ title: 'Rembourser le paiement', message: `${p.amount / 1000} TND seront marqués comme remboursés à ${this.r.name}.`, confirmLabel: 'Rembourser', tone: 'danger' })) this.svc.setPaymentStatus(this.r.id, p.id, 'refunded');
   }
   set(id: number, status: 'pending' | 'paid' | 'failed') { this.svc.setPaymentStatus(this.r.id, id, status); }
-  refund(id: number) { if (confirm('Confirmer le remboursement ?')) this.svc.setPaymentStatus(this.r.id, id, 'refunded'); }
 }
