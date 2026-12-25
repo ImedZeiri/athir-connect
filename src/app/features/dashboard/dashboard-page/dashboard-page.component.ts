@@ -95,8 +95,8 @@ interface Metric {
 
       <app-dashboard-calendar [classes]="calendarClasses()" [meetings]="calendarMeetings()" />
 
-      @if (role() === 'student') {
-        <app-dashboard-classes [classes]="memberClasses()" />
+      @if (role() === 'student' || isSuperAdmin()) {
+        <app-dashboard-classes [title]="isSuperAdmin() ? 'Toutes les classes' : 'Mes classes'" [classes]="memberClasses()" />
       }
 
       <div class="content">
@@ -212,6 +212,8 @@ export class DashboardPageComponent implements OnInit {
   readonly isAdmin = computed(
     () => this.role() === 'manager' || this.role() === 'super_admin',
   );
+  /** Le super admin voit les blocs de tous les rôles. */
+  readonly isSuperAdmin = computed(() => this.role() === 'super_admin');
 
   private readonly now = new Date();
   readonly greeting = this.now.getHours() < 18 ? 'Bonjour' : 'Bonsoir';
@@ -258,11 +260,15 @@ export class DashboardPageComponent implements OnInit {
       this.api.users().subscribe((v) => this.users.set(v));
       this.api.siteStatus().subscribe((v) => this.site.set(v));
       this.api.comments().subscribe((v) => this.comments.set(v));
-      if (this.role() === 'super_admin')
-        this.api.storage().subscribe((v) => this.storage.set(v));
-    } else {
+    }
+    if (this.isSuperAdmin()) {
+      this.api.storage().subscribe((v) => this.storage.set(v));
+    }
+    if (!this.isAdmin() || this.isSuperAdmin()) {
       this.api.nextClass().subscribe((v) => this.next.set(v));
       this.api.recordings().subscribe((v) => this.recordings.set(v));
+    }
+    if (!this.isAdmin()) {
       this.api.myClasses().subscribe((v) => this.classes.set(v));
     }
   }
@@ -272,9 +278,10 @@ export class DashboardPageComponent implements OnInit {
     this.notify('Actualisation des données…');
   }
 
-  readonly charts = computed<Chart[]>(() =>
-    this.isAdmin() ? this.adminCharts() : this.memberCharts(),
-  );
+  readonly charts = computed<Chart[]>(() => {
+    if (this.isSuperAdmin()) return [...this.adminCharts(), ...this.memberCharts()];
+    return this.isAdmin() ? this.adminCharts() : this.memberCharts();
+  });
 
   /** Les 6 derniers mois, au format AAAA-MM. */
   private months() {
@@ -420,7 +427,7 @@ export class DashboardPageComponent implements OnInit {
       round(list.reduce((n, s) => n + hours(s.start, s.end), 0));
     return [
       {
-        title: 'Ma charge par jour',
+        title: this.isSuperAdmin() ? 'Charge par jour' : 'Ma charge par jour',
         type: 'columns',
         unit: 'Heures des créneaux à jour fixe',
         data:
@@ -507,6 +514,30 @@ export class DashboardPageComponent implements OnInit {
       n: (d: T[]) => number | string,
     ) => (data === null ? '—' : data ? n(data) : undefined);
 
+    const activity = () => [
+      card(
+        'Réunions à venir',
+        this.meetings().length,
+        'En direct ou planifiées',
+        'calendar',
+        SKY,
+      ),
+      card(
+        'Enregistrements',
+        loaded(this.recordings(), (d) => d.length),
+        'Séances à revoir',
+        'camera',
+        AMBER,
+      ),
+      card(
+        'Conversations',
+        loaded(this.conversations(), (d) => d.length),
+        'Messagerie',
+        'chat',
+        GREEN,
+      ),
+    ];
+
     if (!this.isAdmin()) {
       return [
         card(
@@ -516,27 +547,7 @@ export class DashboardPageComponent implements OnInit {
           'book',
           BLUE,
         ),
-        card(
-          'Réunions à venir',
-          this.meetings().length,
-          'En direct ou planifiées',
-          'calendar',
-          SKY,
-        ),
-        card(
-          'Enregistrements',
-          loaded(this.recordings(), (d) => d.length),
-          'Séances à revoir',
-          'camera',
-          AMBER,
-        ),
-        card(
-          'Conversations',
-          loaded(this.conversations(), (d) => d.length),
-          'Messagerie',
-          'chat',
-          GREEN,
-        ),
+        ...activity(),
       ];
     }
     const now = new Date();
@@ -583,25 +594,22 @@ export class DashboardPageComponent implements OnInit {
         SKY,
       ),
     ];
-    return list;
+    return this.isSuperAdmin() ? [...list, ...activity()] : list;
   });
 
   readonly mainPanels = computed<Panel[]>(() => {
     const map = <T>(data: T[] | null | undefined, fn: (d: T) => Row) =>
       data && data.map(fn);
-    if (!this.isAdmin()) {
-      return [
-        {
-          title: 'Derniers enregistrements',
-          empty: 'Aucun enregistrement disponible.',
-          link: ROUTES.recordings,
-          rows: map(
-            this.recordings()?.slice(0, 4) ?? this.recordings(),
-            (r) => ({ key: r.id, title: r.title, sub: `${r.host}, ${r.date}` }),
-          ),
-        },
-      ];
-    }
+    const recordings = (): Panel => ({
+      title: 'Derniers enregistrements',
+      empty: 'Aucun enregistrement disponible.',
+      link: ROUTES.recordings,
+      rows: map(
+        this.recordings()?.slice(0, 4) ?? this.recordings(),
+        (r) => ({ key: r.id, title: r.title, sub: `${r.host}, ${r.date}` }),
+      ),
+    });
+    if (!this.isAdmin()) return [recordings()];
 
     const panels: Panel[] = [
       {
@@ -654,6 +662,7 @@ export class DashboardPageComponent implements OnInit {
     ];
 
     if (this.role() === 'super_admin') {
+      panels.push(recordings());
       const s = this.storage();
       const gb = (n: number) => (n / 1024 ** 3).toFixed(1) + ' Go';
       panels.push({
@@ -729,7 +738,13 @@ export class DashboardPageComponent implements OnInit {
       link('Utilisateurs', 'users', ROUTES.users),
     ];
     return this.role() === 'super_admin'
-      ? [...admin, link('Archive', 'file', ROUTES.archive), link('Site public', 'pen', ROUTES.site)]
+      ? [
+          ...admin,
+          link('Classes', 'book', ROUTES.classes),
+          link('Enregistrements', 'camera', ROUTES.recordings),
+          link('Archive', 'file', ROUTES.archive),
+          link('Site public', 'pen', ROUTES.site),
+        ]
       : admin;
   });
 
