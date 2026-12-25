@@ -103,6 +103,9 @@ const DEMO_GUESTS: never[] = [];
               ><span></span> Enregistrement {{ clock(recordSeconds()) }}</span
             >
           } @else {
+            @if (uploadPercent() !== null) {
+              <span class="rec-pill" role="status">Envoi {{ uploadPercent() }} %</span>
+            }
             @if (remoteRec(); as rec) {
               <span
                 class="rec-pill"
@@ -970,7 +973,7 @@ const DEMO_GUESTS: never[] = [];
             <p>
               {{
                 recording()
-                  ? 'L’enregistrement en cours sera arrêté et téléchargé.'
+                  ? 'L’enregistrement en cours sera arrêté et envoyé. Gardez l’application ouverte jusqu’à la fin de l’envoi.'
                   : canModerate()
                     ? 'Votre tableau blanc est joint à la réunion et vos notes restent sauvegardées sur cet appareil.'
                     : 'Vos notes restent sauvegardées sur cet appareil.'
@@ -3493,6 +3496,7 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
   readonly deviceError = signal('');
   readonly recording = signal(false);
   readonly recordSeconds = signal(0);
+  readonly uploadPercent = signal<number | null>(null);
   readonly seconds = signal(0);
 
   readonly guests = this.roomSync.participants;
@@ -4255,51 +4259,36 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
         ...this.recAudio.destination.stream.getAudioTracks(),
       ]);
       const mimeType = this.pickRecordingType();
-      const chunks: Blob[] = [];
       const recorder = new MediaRecorder(stream, {
         ...(mimeType ? { mimeType } : {}),
         videoBitsPerSecond: 1_500_000, // fichier plus léger à transférer
         audioBitsPerSecond: 96_000,
       });
-      const fileBase = safeFileName(this.meeting.title) + '-enregistrement';
+      const upload = this.recordingsSvc.createUpload(
+        recorder.mimeType || mimeType || 'video/webm',
+        this.meeting.meetingId,
+        (percent) => this.uploadPercent.set(percent),
+      );
       recorder.ondataavailable = (e) => {
-        if (e.data.size) chunks.push(e.data);
+        if (e.data.size) upload.push(e.data);
       };
       recorder.onstop = () => {
         if (!this.recorder) this.releaseRecordingResources();
         else void audioContext.close().catch(() => undefined);
         this.recording.set(!!this.recorder);
-        if (!chunks.length) return;
-        const type = recorder.mimeType || chunks[0].type;
-        const blob = new Blob(chunks, { type });
-        const ext = type.includes('mp4') ? '.mp4' : '.webm';
-        const fileName = fileBase + ext;
-        // Téléchargement local
-        const url = URL.createObjectURL(blob);
-        downloadFile(url, fileName);
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-        // Upload sur S3
-        const file = new File([blob], fileName, { type });
-        if (!this.destroyed) this.roomSync.offerRecording(file);
         const durationSec = Math.round((Date.now() - this.recStartedAt) / 1000);
-        void this.recordingsSvc
-          .upload(file, this.meeting.title, this.meeting.meetingId, durationSec)
+        void upload
+          .finish(this.meeting.title, durationSec)
           .then(() => {
             if (!this.destroyed)
               this.notify('Enregistrement sauvegardé sur AWS S3.');
           })
-          .catch((error: { status?: number; error?: { message?: string } }) => {
-            console.error('Upload de l’enregistrement échoué', {
-              tailleMo: Math.round(file.size / 1024 / 1024),
-              error,
-            });
+          .catch((error: unknown) => {
+            console.error('Upload de l’enregistrement échoué', error);
             if (!this.destroyed)
-              this.notify(
-                `Enregistrement gardé sur cet appareil : envoi échoué (erreur ${error?.status ?? 'inconnue'}).`,
-              );
-          });
-        if (!this.destroyed)
-          this.notify('Enregistrement téléchargé sur cet appareil.');
+              this.notify('Échec de l’envoi de l’enregistrement.');
+          })
+          .finally(() => this.uploadPercent.set(null));
       };
       recorder.start(1000);
       this.recorder = recorder;

@@ -15,6 +15,7 @@ export interface Recording {
 }
 
 const API = 'https://athir-api.vercel.app/api';
+const PART_SIZE = 8 * 1024 * 1024; // S3 exige au moins 5 Mio, sauf pour la dernière partie
 
 @Injectable({ providedIn: 'root' })
 export class RecordingsService {
@@ -30,18 +31,58 @@ export class RecordingsService {
     return this.recordings().find(r => r.id === id) ?? null;
   }
 
-  async upload(file: File, title: string, meetingId?: string, durationSec?: number): Promise<Recording> {
-    const form = new FormData();
-    form.append('file', file);
-    const params: Record<string, string> = { title };
-    if (meetingId) params['meetingId'] = meetingId;
-    if (durationSec != null) params['durationSec'] = String(durationSec);
-    const qs = new URLSearchParams(params).toString();
-    const rec = await firstValueFrom(
-      this.http.post<Recording>(`${API}/recordings?${qs}`, form)
-    );
-    this.recordings.update(list => [rec, ...list]);
-    return rec;
+  /** Envoie l'enregistrement vers S3 par parties, pendant qu'il se fait. */
+  createUpload(mimeType: string, meetingId?: string, onProgress?: (percent: number) => void) {
+    type Target = { key: string; uploadId: string };
+    const post = <T>(path: string, body: object) =>
+      firstValueFrom(this.http.post<T>(`${API}/recordings/uploads${path}`, body));
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+
+    const target = retry(() => post<Target>('', { mimeType, meetingId }));
+    let queue: Promise<unknown> = target;
+    queue.catch(() => undefined); // l'erreur est remontée par finish()
+    let buffer: Blob[] = [];
+    let size = 0, total = 0, sent = 0, partCount = 0;
+
+    const flush = () => {
+      const part = new Blob(buffer);
+      const partNumber = ++partCount;
+      buffer = [];
+      size = 0;
+      queue = queue.then(async () => {
+        await retry(async () => {
+          const { url } = await post<{ url: string }>('/part', { ...(await target), partNumber });
+          const res = await fetch(url, { method: 'PUT', body: part });
+          if (!res.ok) throw new Error(`S3 ${res.status}`);
+        });
+        sent += part.size;
+        onProgress?.(Math.floor((sent / total) * 100));
+      });
+      queue.catch(() => undefined);
+    };
+
+    return {
+      push: (chunk: Blob) => {
+        buffer.push(chunk);
+        size += chunk.size;
+        total += chunk.size;
+        if (size >= PART_SIZE) flush();
+      },
+      finish: async (title: string, durationSec: number): Promise<Recording> => {
+        try {
+          if (size) flush();
+          await queue;
+          const done = await target;
+          const rec = await retry(() =>
+            post<Recording>('/complete', { ...done, partCount, title, meetingId, durationSec }));
+          this.recordings.update(list => [rec, ...list]);
+          return rec;
+        } finally {
+          window.removeEventListener('beforeunload', warn);
+        }
+      },
+    };
   }
 
   async getUrl(id: string): Promise<string> {
@@ -55,6 +96,20 @@ export class RecordingsService {
   async remove(id: string): Promise<void> {
     await firstValueFrom(this.http.delete(`${API}/recordings/${id}`));
     this.recordings.update(list => list.filter(r => r.id !== id));
+  }
+}
+
+/** Réessaie les pannes passagères ; les refus de l'API (4xx) sont remontés tout de suite. */
+async function retry<T>(task: () => Promise<T>): Promise<T> {
+  for (let delay = 1000; ; delay = Math.min(delay * 2, 30_000)) {
+    try {
+      return await task();
+    } catch (error) {
+      const status = (error as { status?: number }).status ?? 0;
+      if (status >= 400 && status < 500 && status !== 408 && status !== 429) throw error;
+      console.warn('Envoi : nouvel essai', error);
+      await new Promise(resolve => setTimeout(resolve, delay));
+    }
   }
 }
 
