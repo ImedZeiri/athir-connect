@@ -31,7 +31,51 @@ const PAY_LABEL = { pending: 'En attente', paid: 'Payé', failed: 'Échoué', re
       </nav>
       @if (svc.error()) { <p class="alert" role="alert">{{ svc.error() }}</p> }
 
-      @for (r of displayed(); track r.id) {
+      <div class="board">
+        @for (col of columns(); track col.id; let i = $index) {
+          <section class="col" [style.border-top-color]="col.color" (dragover)="$event.preventDefault()" (drop)="drop($event, col.id)">
+            <div class="head">
+              @if (col.id === null) {
+                <strong class="grow">{{ col.title }}</strong>
+              } @else {
+                <input type="color" aria-label="Couleur" [value]="col.color" (change)="rename(col.id, col.title, $any($event.target).value)" />
+                <input class="title" aria-label="Nom de la liste" [value]="col.title" (change)="rename(col.id, $any($event.target).value, col.color)" />
+                <button aria-label="Déplacer à gauche" [disabled]="i === 1" (click)="shift(i - 1, -1)">←</button>
+                <button aria-label="Déplacer à droite" [disabled]="i === columns().length - 1" (click)="shift(i - 1, 1)">→</button>
+                <button class="danger" aria-label="Supprimer la liste" (click)="removeList(col.id, col.title)">✕</button>
+              }
+              <span class="muted">{{ cards(col.id).length }}</span>
+            </div>
+            @for (r of cards(col.id); track r.id) {
+              <button class="card" draggable="true" (dragstart)="$event.dataTransfer?.setData('text/plain', '' + r.id)" (click)="openId.set(r.id)">
+                <strong>{{ r.name }}</strong>
+                <span class="muted">{{ r.service }}</span>
+                <span class="badge" [attr.data-s]="r.status">{{ label[r.status] }}</span>
+                @if (r.price) { <progress [value]="paid(r)" [max]="r.price" aria-label="Part payée"></progress> }
+                @if (next(r); as n) { <span class="muted" [class.danger]="n.late">{{ n.step.label }}{{ n.late ? ' (en retard)' : '' }}</span> }
+              </button>
+            }
+          </section>
+        }
+        <section class="col">
+          <input #title placeholder="Nom de la nouvelle liste" aria-label="Nom de la nouvelle liste" />
+          <div class="row">
+            <input #color type="color" value="#2563eb" aria-label="Couleur" />
+            <button class="grow" (click)="title.value.trim() && svc.addList(title.value.trim(), color.value); title.value = ''">Ajouter une liste</button>
+          </div>
+        </section>
+      </div>
+
+      @for (r of opened(); track r.id) {
+        <aside class="drawer" aria-label="Dossier">
+          <div class="row">
+            <label class="grow">Liste
+              <select (change)="move(r.id, $any($event.target).value)">
+                @for (c of columns(); track c.id) { <option [value]="c.id ?? ''" [selected]="c.id === r.listId">{{ c.title }}</option> }
+              </select>
+            </label>
+            <button (click)="openId.set(null)">Fermer</button>
+          </div>
         <article>
           <header class="row">
             <span class="avatar">{{ r.name.charAt(0).toUpperCase() }}</span>
@@ -47,7 +91,7 @@ const PAY_LABEL = { pending: 'En attente', paid: 'Payé', failed: 'Échoué', re
             <a class="btn" [href]="'mailto:' + r.email">{{ r.email }}</a>
             @if (r.phone) { <a class="btn" [href]="'tel:' + r.phone">{{ r.phone }}</a> }
           </div>
-          <details>
+          <details open>
             <summary>Ouvrir le dossier</summary>
             <p>{{ r.message }}</p>
             @if (r.status !== 'cancelled') { <app-workflow [r]="r" /> }
@@ -90,7 +134,8 @@ const PAY_LABEL = { pending: 'En attente', paid: 'Payé', failed: 'Échoué', re
             </div>
           </details>
         </article>
-      } @empty { <p class="muted">Aucune inscription ne correspond à cette recherche ou à ces filtres.</p> }
+        </aside>
+      }
     </main>
   `,
   styles: [MEETING_THEME, `
@@ -105,7 +150,7 @@ const PAY_LABEL = { pending: 'En attente', paid: 'Payé', failed: 'Échoué', re
     .grow { flex: 1; min-width: 160px; }
     .muted { color: var(--muted); font-size: .85rem; }
 
-    main { max-width: 900px; margin: auto; padding: 16px; }
+    main { max-width: 100%; margin: auto; padding: 16px; }
     .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
     .stats > * { display: flex; flex-direction: column; text-align: left; padding: 12px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface); }
     .stats strong { font-size: 1.4rem; }
@@ -120,6 +165,14 @@ const PAY_LABEL = { pending: 'En attente', paid: 'Payé', failed: 'Échoué', re
     .badge[data-s=cancelled] { background: #fee2e2; color: #991b1b; }
     progress { width: 100%; height: 6px; accent-color: #15803d; }
     .line { border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+    .board { display: flex; gap: 12px; overflow-x: auto; align-items: flex-start; padding-bottom: 12px; }
+    .col { flex: 0 0 280px; box-sizing: border-box; background: var(--navy-soft); border-radius: 12px; border-top: 4px solid transparent; padding: 8px; min-height: 120px; }
+    .head { display: flex; gap: 4px; align-items: center; margin-bottom: 8px; }
+    .head button { padding: 4px 6px; min-height: 28px; }
+    .head input[type=color] { width: 30px; padding: 2px; }
+    .title { flex: 1; min-width: 0; font-weight: 700; }
+    .card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: 100%; text-align: left; margin-top: 8px; padding: 10px; }
+    .drawer { position: fixed; inset: 0 0 0 auto; width: min(560px, 100%); overflow-y: auto; box-sizing: border-box; padding: 12px; padding-bottom: 40px; background: var(--surface); border-left: 1px solid var(--border); box-shadow: -8px 0 24px #0003; z-index: 100; }
     .alert { background: #fee2e2; color: #991b1b; padding: 10px; border-radius: 8px; }
   `],
 })
@@ -160,6 +213,24 @@ export class EnrollmentsComponent implements OnInit {
   }
   cancel(r: Registration) { if (confirm(`Annuler l’inscription de ${r.name} ?`)) this.svc.setStatus(r.id, 'cancelled'); }
   refund(r: Registration, paymentId: number) { if (confirm('Confirmer le remboursement ?')) this.svc.setPaymentStatus(r.id, paymentId, 'refunded'); }
+  readonly openId = signal<number | null>(null);
+  readonly opened = computed(() => this.svc.registrations().filter(r => r.id === this.openId()));
+  readonly columns = computed(() => [{ id: null as number | null, title: 'Nouveaux', color: '#64748b' }, ...this.svc.lists()]);
+  cards(listId: number | null) { return this.displayed().filter(r => (r.listId ?? null) === listId); }
+  move(id: number, value: string) { this.svc.moveCard(id, value ? Number(value) : null); }
+  drop(e: DragEvent, listId: number | null) {
+    e.preventDefault();
+    const id = Number(e.dataTransfer?.getData('text/plain'));
+    const r = this.svc.registrations().find(x => x.id === id);
+    if (r && (r.listId ?? null) !== listId) this.svc.moveCard(id, listId);
+  }
+  rename(id: number, title: string, color: string) { if (title.trim()) this.svc.updateList({ id, title: title.trim(), color }); }
+  shift(i: number, d: number) {
+    const ids = this.svc.lists().map(l => l.id);
+    [ids[i], ids[i + d]] = [ids[i + d], ids[i]];
+    this.svc.orderLists(ids);
+  }
+  removeList(id: number, title: string) { if (confirm(`Supprimer la liste « ${title} » ?`)) this.svc.removeList(id); }
   ngOnInit(): void { this.svc.load(); }
   count(s: RegistrationStatus) { return this.svc.registrations().filter(r => r.status === s).length; }
   paid(r: Registration) { return (r.payments ?? []).filter(p => p.status === 'paid').reduce((s, p) => s + p.amount, 0); }

@@ -23,7 +23,10 @@ export function stepViews(r: Registration, steps: Step[] = r.steps ?? []) {
   });
 }
 
+export interface BoardList { id: number; title: string; color: string; }
+
 export interface Registration {
+  listId: number | null;
   steps: Step[] | null;
   id: number; name: string; email: string; phone: string | null; service: string;
   languageLevel: string | null; message: string; status: RegistrationStatus;
@@ -46,6 +49,8 @@ export class EnrollmentsService {
 
   readonly templates = signal<Template[]>([]);
 
+  readonly lists = signal<BoardList[]>([]);
+
   private options() {
     return { headers: { Authorization: `Bearer ${this.auth.getToken()}` } };
   }
@@ -54,6 +59,7 @@ export class EnrollmentsService {
   load(): void {
     this.error.set('');
     this.loadTemplates();
+    this.loadLists();
     this.http.get<Registration[]>(API, this.options())
       .subscribe({ next: list => this._list.set(list.map(r => ({ ...r, payments: r.payments ?? [] }))), error: this.fail });
   }
@@ -62,6 +68,21 @@ export class EnrollmentsService {
   submit(dto: SubmitRegistrationDto) {
     return this.http.post<{ id: number }>(API, dto);
   }
+
+  loadLists(): void {
+    this.http.get<BoardList[]>(`${API}/lists`, this.options())
+      .subscribe({ next: l => this.lists.set(l), error: this.fail });
+  }
+  private changeLists(method: 'post' | 'put' | 'patch' | 'delete', path: string, body?: object) {
+    this.error.set('');
+    this.http.request(method, `${API}/lists${path}`, { ...this.options(), body })
+      .subscribe({ next: () => { this.loadLists(); if (method === 'delete') this.load(); }, error: this.fail });
+  }
+  addList(title: string, color: string) { this.changeLists('post', '', { title, color }); }
+  updateList({ id, title, color }: BoardList) { this.changeLists('patch', `/${id}`, { title, color }); }
+  removeList(id: number) { this.changeLists('delete', `/${id}`); }
+  orderLists(ids: number[]) { this.changeLists('put', '/order', { ids }); }
+  moveCard(id: number, listId: number | null) { this.send('patch', `${id}/list`, { listId }); }
 
   loadTemplates(): void {
     this.http.get<Template[]>(`${API}/templates`, this.options())
