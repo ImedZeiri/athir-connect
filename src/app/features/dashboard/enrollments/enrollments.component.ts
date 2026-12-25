@@ -2,6 +2,7 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { EnrollmentsService, PaymentMethod, Registration, RegistrationStatus, stepViews } from '../../../core/services/enrollments.service';
 import { MEETING_THEME } from '../shared/meetings-shared';
+import { PaymentsComponent } from './payments.component';
 import { WorkflowComponent } from './workflow.component';
 
 const LABEL: Record<RegistrationStatus, string> = {
@@ -13,7 +14,7 @@ const PAY_LABEL = { pending: 'En attente', paid: 'Payé', failed: 'Échoué', re
 @Component({
   selector: 'app-enrollments',
   standalone: true,
-  imports: [DatePipe, DecimalPipe, WorkflowComponent],
+  imports: [DatePipe, DecimalPipe, WorkflowComponent, PaymentsComponent],
   template: `
     <main>
       <h1>Inscriptions et paiements</h1>
@@ -23,34 +24,29 @@ const PAY_LABEL = { pending: 'En attente', paid: 'Payé', failed: 'Échoué', re
         <button [class.on]="lateOnly()" [attr.aria-pressed]="lateOnly()" (click)="lateOnly.set(!lateOnly())"><span class="muted">En retard</span><strong>{{ lateCount() }}</strong></button>
       </section>
       <div class="row"><input class="grow" type="search" aria-label="Rechercher" placeholder="Rechercher un nom ou une formation" (input)="query.set($any($event.target).value)" /></div>
-      <nav class="row">
-        <button [class.primary]="filter() === 'all'" (click)="filter.set('all')">Toutes ({{ svc.registrations().length }})</button>
-        @for (s of statuses; track s) {
-          <button [class.primary]="filter() === s" (click)="filter.set(s)">{{ label[s] }} ({{ count(s) }})</button>
-        }
-      </nav>
       @if (svc.error()) { <p class="alert" role="alert">{{ svc.error() }}</p> }
 
       <div class="board">
         @for (col of columns(); track col.id; let i = $index) {
           <section class="col" [style.border-top-color]="col.color" (dragover)="$event.preventDefault()" (drop)="drop($event, col.id)">
-            <div class="head">
-              @if (col.id === null) {
+            <div class="head" draggable="true" (dragstart)="$event.dataTransfer?.setData('text/list', '' + col.id)">
+              <span class="grip" title="Glisser pour déplacer la liste">⠿</span>
+              <input type="color" aria-label="Couleur" [value]="col.color" (change)="rename(col.id, col.title, $any($event.target).value)" />
+              @if (col.code) {
                 <strong class="grow">{{ col.title }}</strong>
               } @else {
-                <input type="color" aria-label="Couleur" [value]="col.color" (change)="rename(col.id, col.title, $any($event.target).value)" />
                 <input class="title" aria-label="Nom de la liste" [value]="col.title" (change)="rename(col.id, $any($event.target).value, col.color)" />
-                <button aria-label="Déplacer à gauche" [disabled]="i === 1" (click)="shift(i - 1, -1)">←</button>
-                <button aria-label="Déplacer à droite" [disabled]="i === columns().length - 1" (click)="shift(i - 1, 1)">→</button>
                 <button class="danger" aria-label="Supprimer la liste" (click)="removeList(col.id, col.title)">✕</button>
               }
+              <button aria-label="Déplacer à gauche" [disabled]="i === 0" (click)="shift(i, -1)">←</button>
+              <button aria-label="Déplacer à droite" [disabled]="i === columns().length - 1" (click)="shift(i, 1)">→</button>
               <span class="muted">{{ cards(col.id).length }}</span>
             </div>
             @for (r of cards(col.id); track r.id) {
               <button class="card" draggable="true" (dragstart)="$event.dataTransfer?.setData('text/plain', '' + r.id)" (click)="openId.set(r.id)">
                 <strong>{{ r.name }}</strong>
                 <span class="muted">{{ r.service }}</span>
-                <span class="badge" [attr.data-s]="r.status">{{ label[r.status] }}</span>
+                @if (r.status === 'cancelled') { <span class="badge" [attr.data-s]="r.status">{{ label[r.status] }}</span> }
                 @if (r.price) { <progress [value]="paid(r)" [max]="r.price" aria-label="Part payée"></progress> }
                 @if (next(r); as n) { <span class="muted" [class.danger]="n.late">{{ n.step.label }}{{ n.late ? ' (en retard)' : '' }}</span> }
               </button>
@@ -71,7 +67,7 @@ const PAY_LABEL = { pending: 'En attente', paid: 'Payé', failed: 'Échoué', re
           <div class="row">
             <label class="grow">Liste
               <select (change)="move(r.id, $any($event.target).value)">
-                @for (c of columns(); track c.id) { <option [value]="c.id ?? ''" [selected]="c.id === r.listId">{{ c.title }}</option> }
+                @for (c of columns(); track c.id) { <option [value]="c.id" [selected]="c.id === (r.listId ?? newId())">{{ c.title }}</option> }
               </select>
             </label>
             <button (click)="openId.set(null)">Fermer</button>
@@ -80,7 +76,7 @@ const PAY_LABEL = { pending: 'En attente', paid: 'Payé', failed: 'Échoué', re
           <header class="row">
             <span class="avatar">{{ r.name.charAt(0).toUpperCase() }}</span>
             <div class="grow"><h2>{{ r.name }}</h2><span class="muted">{{ r.service }}, {{ r.createdAt | date:'d MMM yyyy' }}</span></div>
-            <span class="badge" [attr.data-s]="r.status">{{ label[r.status] }}</span>
+            @if (r.status === 'cancelled') { <span class="badge" [attr.data-s]="r.status">{{ label[r.status] }}</span> }
           </header>
           @if (r.price) {
             <progress [value]="paid(r)" [max]="r.price" aria-label="Part payée"></progress>
@@ -96,27 +92,7 @@ const PAY_LABEL = { pending: 'En attente', paid: 'Payé', failed: 'Échoué', re
             <p>{{ r.message }}</p>
             @if (r.status !== 'cancelled') { <app-workflow [r]="r" /> }
 
-            <h3>Paiements</h3>
-            @for (p of r.payments; track p.id) {
-              <div class="row line">
-                <span class="grow">{{ p.amount / 1000 | number }} TND, {{ p.method }} <span class="muted">{{ payLabel[p.status] }}</span></span>
-                @if (r.status !== 'cancelled') {
-                  @if (p.status === 'pending') {
-                    <button class="primary" (click)="svc.setPaymentStatus(r.id, p.id, 'paid')">Marquer payé</button>
-                    <button (click)="svc.setPaymentStatus(r.id, p.id, 'failed')">Marquer échoué</button>
-                  }
-                  @if (p.status === 'failed') { <button (click)="svc.setPaymentStatus(r.id, p.id, 'pending')">Relancer</button> }
-                  @if (p.status === 'paid') { <button class="danger" (click)="refund(r, p.id)">Rembourser</button> }
-                }
-              </div>
-            } @empty { <p class="muted">Aucun paiement saisi.</p> }
-            @if ((r.status === 'awaiting_payment' || r.status === 'enrolled') && suggested(r)) {
-              <div class="row">
-                <input #amount type="number" min="1" [value]="suggested(r) / 1000" aria-label="Montant en TND" />
-                <select #method aria-label="Méthode"><option>Virement</option><option>Carte</option><option>Espèces</option></select>
-                <button (click)="addPayment(r, amount.value, method.value)">Ajouter le paiement</button>
-              </div>
-            }
+            <app-payments [r]="r" />
 
             <h3>Suivi</h3>
             @for (n of r.notes; track $index) { <p class="muted">{{ n.at | date:'d MMM, HH:mm' }} : {{ n.text }}</p> }
@@ -125,10 +101,8 @@ const PAY_LABEL = { pending: 'En attente', paid: 'Payé', failed: 'Échoué', re
               <button (click)="addNote(r.id, note)">Ajouter la note</button>
             </div>
             <div class="row">
-              @if (r.status === 'pre_registered') { <button class="primary" (click)="svc.setStatus(r.id, 'contacted')">Marquer contacté</button> }
-              @if (r.status === 'enrolled') { <button class="primary" (click)="svc.setStatus(r.id, 'completed')">Terminer la formation</button> }
               @if (r.status === 'cancelled') { <button (click)="svc.setStatus(r.id, 'pre_registered')">Rouvrir</button> }
-              @if (r.status === 'pre_registered' || r.status === 'contacted' || r.status === 'awaiting_payment') {
+              @if (r.status !== 'cancelled' && r.status !== 'completed') {
                 <button class="danger" (click)="cancel(r)">Annuler l’inscription</button>
               }
             </div>
@@ -173,6 +147,8 @@ const PAY_LABEL = { pending: 'En attente', paid: 'Payé', failed: 'Échoué', re
     .title { flex: 1; min-width: 0; font-weight: 700; }
     .card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: 100%; text-align: left; margin-top: 8px; padding: 10px; }
     .drawer { position: fixed; inset: 0 0 0 auto; width: min(560px, 100%); overflow-y: auto; box-sizing: border-box; padding: 12px; padding-bottom: 40px; background: var(--surface); border-left: 1px solid var(--border); box-shadow: -8px 0 24px #0003; z-index: 100; }
+    .head { flex-wrap: wrap; cursor: grab; }
+    .grip { color: var(--muted); }
     .alert { background: #fee2e2; color: #991b1b; padding: 10px; border-radius: 8px; }
   `],
 })
@@ -202,27 +178,33 @@ export class EnrollmentsComponent implements OnInit {
 
   isLate(r: Registration) { return stepViews(r).some(v => v.late); }
   next(r: Registration) { return r.status === 'cancelled' ? undefined : stepViews(r).find(v => !v.done); }
-  suggested(r: Registration) {
-    const free = (r.price ?? 0) - r.payments.filter(p => p.status === 'pending' || p.status === 'paid').reduce((s, p) => s + p.amount, 0);
-    const n = stepViews(r).find(v => !v.done && v.step.amount);
-    return Math.max(0, n ? Math.min(free, n.step.amount - n.covered) : free);
-  }
   addNote(id: number, input: HTMLInputElement) {
     if (input.value.trim()) this.svc.addNote(id, input.value.trim());
     input.value = '';
   }
   cancel(r: Registration) { if (confirm(`Annuler l’inscription de ${r.name} ?`)) this.svc.setStatus(r.id, 'cancelled'); }
-  refund(r: Registration, paymentId: number) { if (confirm('Confirmer le remboursement ?')) this.svc.setPaymentStatus(r.id, paymentId, 'refunded'); }
   readonly openId = signal<number | null>(null);
   readonly opened = computed(() => this.svc.registrations().filter(r => r.id === this.openId()));
-  readonly columns = computed(() => [{ id: null as number | null, title: 'Nouveaux', color: '#64748b' }, ...this.svc.lists()]);
-  cards(listId: number | null) { return this.displayed().filter(r => (r.listId ?? null) === listId); }
-  move(id: number, value: string) { this.svc.moveCard(id, value ? Number(value) : null); }
-  drop(e: DragEvent, listId: number | null) {
+  readonly columns = computed(() => this.svc.lists());
+  readonly newId = computed(() => this.columns().find(l => l.code === 'new')?.id ?? null);
+  cards(listId: number) { return this.displayed().filter(r => (r.listId ?? this.newId()) === listId); }
+  move(id: number, value: string) { this.svc.moveCard(id, Number(value)); }
+  /** Reçoit soit une liste (réorganisation), soit une carte. */
+  drop(e: DragEvent, listId: number) {
     e.preventDefault();
+    const list = Number(e.dataTransfer?.getData('text/list'));
+    if (list) {
+      const ids = this.svc.lists().map(l => l.id);
+      const from = ids.indexOf(list);
+      const to = ids.indexOf(listId);
+      if (from < 0 || from === to) return;
+      ids.splice(to, 0, ...ids.splice(from, 1));
+      this.svc.orderLists(ids);
+      return;
+    }
     const id = Number(e.dataTransfer?.getData('text/plain'));
     const r = this.svc.registrations().find(x => x.id === id);
-    if (r && (r.listId ?? null) !== listId) this.svc.moveCard(id, listId);
+    if (r && (r.listId ?? this.newId()) !== listId) this.svc.moveCard(id, listId);
   }
   rename(id: number, title: string, color: string) { if (title.trim()) this.svc.updateList({ id, title: title.trim(), color }); }
   shift(i: number, d: number) {
@@ -235,7 +217,4 @@ export class EnrollmentsComponent implements OnInit {
   count(s: RegistrationStatus) { return this.svc.registrations().filter(r => r.status === s).length; }
   paid(r: Registration) { return (r.payments ?? []).filter(p => p.status === 'paid').reduce((s, p) => s + p.amount, 0); }
   millimes(value: string) { return Math.round(Number(value) * 1000); }
-  addPayment(r: Registration, amount: string, method: string) {
-    this.svc.addPayment(r.id, this.millimes(amount), method as PaymentMethod);
-  }
 }

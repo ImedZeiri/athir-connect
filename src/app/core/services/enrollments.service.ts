@@ -6,24 +6,28 @@ import { environment } from '../../../environments/environment';
 export type RegistrationStatus =
   'pre_registered' | 'contacted' | 'awaiting_payment' | 'enrolled' | 'completed' | 'cancelled';
 export type PaymentStatus = 'pending' | 'paid' | 'failed' | 'refunded';
-export type PaymentMethod = 'Virement' | 'Carte' | 'Espèces';
-export interface Payment { id: number; amount: number; method: PaymentMethod; status: PaymentStatus; createdAt: string; }
-export interface Step { label: string; amount: number; due?: string; done?: boolean; }
+export type PaymentMethod = 'Virement' | 'Carte' | 'Espèces' | 'Chèque';
+export interface Payment { stepId: string | null; proofKey: string | null; id: number; amount: number; method: PaymentMethod; status: PaymentStatus; createdAt: string; }
+export interface Step { id?: string; label: string; amount: number; due?: string; done?: boolean; }
 export interface Template { id: number; name: string; steps: Step[]; }
 
 /** Les paiements reçus couvrent les frais dans l'ordre du parcours. */
 export function stepViews(r: Registration, steps: Step[] = r.steps ?? []) {
-  let left = r.payments.filter(p => p.status === 'paid').reduce((s, p) => s + p.amount, 0);
+  const paid = r.payments.filter(p => p.status === 'paid');
+  const own = (s: Step) => paid.filter(p => s.id && p.stepId === s.id).reduce((t, p) => t + p.amount, 0);
+  let left = paid.filter(p => !p.stepId).reduce((t, p) => t + p.amount, 0);
   const today = new Date().toLocaleDateString('sv');
   return steps.map(step => {
-    const covered = Math.min(left, step.amount);
-    left -= covered;
-    const done = step.amount ? covered === step.amount : !!step.done;
+    const direct = own(step);
+    const extra = Math.max(0, Math.min(left, step.amount - direct));
+    left -= extra;
+    const covered = direct + extra;
+    const done = step.amount ? covered >= step.amount : !!step.done;
     return { step, covered, done, late: !done && !!step.due && step.due < today && r.status !== 'cancelled' };
   });
 }
 
-export interface BoardList { id: number; title: string; color: string; }
+export interface BoardList { code: string | null; id: number; title: string; color: string; }
 
 export interface Registration {
   listId: number | null;
@@ -79,7 +83,7 @@ export class EnrollmentsService {
       .subscribe({ next: () => { this.loadLists(); if (method === 'delete') this.load(); }, error: this.fail });
   }
   addList(title: string, color: string) { this.changeLists('post', '', { title, color }); }
-  updateList({ id, title, color }: BoardList) { this.changeLists('patch', `/${id}`, { title, color }); }
+  updateList({ id, title, color }: Omit<BoardList, 'code'>) { this.changeLists('patch', `/${id}`, { title, color }); }
   removeList(id: number) { this.changeLists('delete', `/${id}`); }
   orderLists(ids: number[]) { this.changeLists('put', '/order', { ids }); }
   moveCard(id: number, listId: number | null) { this.send('patch', `${id}/list`, { listId }); }
@@ -101,7 +105,33 @@ export class EnrollmentsService {
 
   setStatus(id: number, status: RegistrationStatus) { this.send('patch', `${id}/status`, { status }); }
   addNote(id: number, text: string) { this.send('post', `${id}/notes`, { text }); }
-  addPayment(id: number, amount: number, method: PaymentMethod) { this.send('post', `${id}/payments`, { amount, method }); }
+  addPayment(id: number, amount: number, method: PaymentMethod, stepIndex: number, file?: File) {
+    this.error.set('');
+    this.http.post<Registration>(`${API}/${id}/payments`, { amount, method, stepIndex }, this.options()).subscribe({
+      next: r => {
+        this.replace(r);
+        if (file) this.addProof(id, Math.max(...r.payments.map(p => p.id)), file);
+      },
+      error: this.fail,
+    });
+  }
+  addProof(id: number, paymentId: number, file: File) {
+    this.error.set('');
+    const body = new FormData();
+    body.append('file', file);
+    this.http.post<Registration>(`${API}/${id}/payments/${paymentId}/proof`, body, this.options())
+      .subscribe({ next: r => this.replace(r), error: this.fail });
+  }
+  openProof(id: number, paymentId: number) {
+    const tab = window.open('', '_blank');
+    this.http.get<{ url: string }>(`${API}/${id}/payments/${paymentId}/proof`, this.options()).subscribe({
+      next: ({ url }) => { if (tab) tab.location.href = url; },
+      error: e => { tab?.close(); this.fail(e); },
+    });
+  }
+  private replace(u: Registration) {
+    this._list.update(l => l.map(r => (r.id === u.id ? { ...u, payments: u.payments ?? [] } : r)));
+  }
   setPaymentStatus(id: number, paymentId: number, status: PaymentStatus) {
     this.send('patch', `${id}/payments/${paymentId}/status`, { status });
   }

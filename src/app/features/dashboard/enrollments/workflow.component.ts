@@ -10,7 +10,7 @@ const clip = signal<{ from: number; name: string; steps: Step[] } | null>(null);
   imports: [DecimalPipe],
   template: `
     <div class="row">
-      <h3 class="grow">Parcours <span class="muted">{{ total() / 1000 | number }} TND</span></h3>
+      <h3 class="grow">Services et tarifs <span class="muted">{{ total() / 1000 | number }} TND</span></h3>
       <button [disabled]="!draft.length" (click)="copy()">{{ copied() ? 'Parcours copié' : 'Copier le parcours' }}</button>
       @if (clip(); as c) {
         @if (c.from !== r.id) { <button (click)="paste()">Coller le parcours de {{ c.name }}</button> }
