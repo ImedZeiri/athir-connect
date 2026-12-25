@@ -95,8 +95,8 @@ interface Metric {
 
       <app-dashboard-calendar [classes]="calendarClasses()" [meetings]="calendarMeetings()" />
 
-      @if (role() === 'student' || isSuperAdmin()) {
-        <app-dashboard-classes [title]="isSuperAdmin() ? 'Toutes les classes' : 'Mes classes'" [classes]="memberClasses()" />
+      @if (role() === 'student') {
+        <app-dashboard-classes [classes]="memberClasses()" />
       }
 
       <div class="content">
