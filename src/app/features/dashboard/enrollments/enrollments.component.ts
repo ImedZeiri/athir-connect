@@ -187,6 +187,7 @@ type Tab = 'info' | 'path' | 'payments' | 'follow';
               <button class="icon" aria-label="Fermer" (click)="close()"><app-meet-icon name="close" /></button>
             </header>
             <div class="body">
+              @if (svc.error()) { <p class="alert" role="alert">{{ svc.error() }}</p> }
               <!-- sections masquées et non détruites : la saisie en cours est conservée -->
               <div class="pane" [hidden]="tab() !== 'info'">
                 <div class="contacts">
@@ -630,7 +631,7 @@ export class EnrollmentsComponent implements OnInit, OnDestroy {
     return true;
   }
   async reopen(r: Registration) {
-    const ok = await this.dialog.ask({ title: 'Rouvrir l’inscription', message: `L’inscription de ${r.name} repassera en « Pré-inscrit ».`, confirmLabel: 'Rouvrir' });
+    const ok = await this.dialog.ask({ title: 'Rouvrir l’inscription', message: `L’inscription de ${r.name} repassera en « ${r.price ? LABEL.awaiting_payment : LABEL.pre_registered} ».`, confirmLabel: 'Rouvrir' });
     if (ok) this.svc.setStatus(r.id, 'pre_registered');
   }
   /** La liste « Inscrit » (pas « Pré-inscrit »). */
