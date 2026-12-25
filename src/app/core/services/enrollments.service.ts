@@ -32,6 +32,7 @@ export interface BoardList { code: string | null; id: number; title: string; col
 export interface Registration {
   listId: number | null;
   steps: Step[] | null;
+  archived: boolean;
   id: number; name: string; email: string; phone: string | null; service: string;
   languageLevel: string | null; message: string; status: RegistrationStatus;
   price: number | null; notes: { text: string; at: string }[] | null;
@@ -104,6 +105,7 @@ export class EnrollmentsService {
   setWorkflow(id: number, steps: Step[]) { this.send('put', `${id}/workflow`, { steps }); }
 
   setStatus(id: number, status: RegistrationStatus) { this.send('patch', `${id}/status`, { status }); }
+  setArchived(id: number, archived: boolean) { return this.http.patch<Registration>(`${API}/${id}/archive`, { archived }, this.options()); }
   addNote(id: number, text: string) { this.send('post', `${id}/notes`, { text }); }
   addPayment(id: number, amount: number, method: PaymentMethod, stepIndex: number, file?: File) {
     this.error.set('');

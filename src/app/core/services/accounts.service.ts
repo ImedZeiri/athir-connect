@@ -121,6 +121,12 @@ export class AccountsService {
     );
   }
 
+  ensureStudent(dto: { name: string; email: string; phone?: string; classId?: number }) {
+    return this.http.post<{ account: Account; created: boolean; password: string | null }>(`${API}/ensure-student`, dto).pipe(
+      tap(({ account }) => this._accounts.update((list) => [account, ...list.filter((a) => a.id !== account.id)])),
+    );
+  }
+
   updatePassword(id: number, password: string) {
     return this.http.patch<{ message: string }>(`${API}/${id}/password`, { password });
   }
