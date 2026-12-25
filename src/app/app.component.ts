@@ -7,6 +7,7 @@ import { SiteHeaderComponent } from './layout/header/site-header.component';
 import { SiteFooterComponent } from './layout/footer/site-footer.component';
 import { WhatsappFabComponent } from './shared/components/whatsapp-fab.component';
 import { ChatComponent } from './features/dashboard/chat/chat.component';
+import { ChatStateService } from './core/services/chat-state.service';
 
 @Component({
   selector: 'app-root',
@@ -99,11 +100,12 @@ styles: [`
 export class AppComponent implements OnDestroy {
   readonly i18n = inject(I18nService);
   readonly auth = inject(AuthService);
-  chatExpanded = false;
+  readonly chatState = inject(ChatStateService);
   chatWide = false;
   currentUrl = '/';
-  readonly toggleChat = () => { this.chatExpanded = !this.chatExpanded; };
-  readonly closeChat = () => { this.chatExpanded = false; };
+  get chatExpanded() { return this.chatState.expanded(); }
+  readonly toggleChat = () => { this.chatState.toggle(); };
+  readonly closeChat = () => { this.chatState.close(); };
   readonly toggleChatWide = () => { this.chatWide = !this.chatWide; };
   private readonly sub: Subscription;
 

@@ -2,6 +2,7 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { AuthService } from '../../../core/services/auth.service';
 import { MeetingsService } from '../../../core/services/meetings.service';
+import { ChatStateService } from '../../../core/services/chat-state.service';
 import {
   MeetIconComponent,
   MEETING_THEME,
@@ -20,17 +21,19 @@ import {
   Storage,
 } from '../../../core/services/dashboard-api.service';
 import { Chart, DashboardChartComponent } from './dashboard-chart.component';
+import { DashboardCalendarComponent } from './dashboard-calendar.component';
+import { DashboardClassesComponent } from './dashboard-classes.component';
 
 /** À adapter à vos routes Angular. */
 const ROUTES = {
   meetings: '/meetings',
   chat: '/chat',
   recordings: '/recordings',
-  enrollments: '/enrollments',
-  users: '/users',
+  enrollments: '/registrations',
+  users: '/accounts',
   classes: '/classes',
   archive: '/archive',
-  site: '/home-admin',
+  site: '/settings/home',
 };
 const DAYS = [
   'Chaque jour prévu',
@@ -68,1207 +71,140 @@ interface Metric {
 @Component({
   selector: 'app-dashboard-page',
   standalone: true,
-  imports: [MeetIconComponent, DashboardChartComponent],
+  imports: [MeetIconComponent, DashboardChartComponent, DashboardCalendarComponent, DashboardClassesComponent],
   template: `
-    <div class="dash">
+    <main class="page-wrap">
       <header class="page-header">
         <div>
-          <span class="kicker">{{ dateLabel }} · {{ roleLabel() }}</span>
-          <h1>{{ greeting }}, {{ user()?.name }}</h1>
+          <h1>Tableau de bord</h1>
+          <p>{{ greeting }}, {{ user()?.name }}. {{ roleLabel() }}, {{ dateLabel }}.</p>
         </div>
-        <button
-          type="button"
-          class="btn btn-outline"
-          style="margin-left:auto"
-          (click)="refresh()"
-        >
-          Actualiser
-        </button>
-        <div class="hero-avatar">{{ user()?.avatar }}</div>
+        <div class="header-tools">
+          <button type="button" class="btn btn-outline" (click)="refresh()">Actualiser</button>
+          <button type="button" class="btn btn-primary" (click)="open(isAdmin() ? routes.enrollments : routes.meetings)">
+            {{ isAdmin() ? 'Voir les inscriptions' : 'Voir les réunions' }}
+          </button>
+        </div>
       </header>
 
-      <section class="metrics" aria-label="Indicateurs">
+      <dl class="stats">
         @for (m of metrics(); track m.label) {
-          <article class="metric-card" [style.--c]="m.color">
-            <div class="metric-heading">
-              <span>{{ m.label }}</span
-              ><span class="metric-icon"
-                ><app-meet-icon [name]="m.icon"
-              /></span>
-            </div>
-            <div class="metric-value">{{ m.value }}</div>
-            <div class="metric-annotation">{{ m.note }}</div>
-          </article>
+          <div><dt>{{ m.label }}</dt><dd>{{ m.value }}</dd><small>{{ m.note }}</small></div>
         }
-      </section>
+      </dl>
 
-      <section
-        aria-label="Graphiques"
-        style="display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))"
-      >
-        @for (c of charts(); track c.title) {
-          <app-dashboard-chart [chart]="c" />
-        }
-      </section>
+      <app-dashboard-calendar [classes]="calendarClasses()" [meetings]="calendarMeetings()" />
 
-      <div class="grid">
+      @if (role() === 'student') {
+        <app-dashboard-classes [classes]="memberClasses()" />
+      }
+
+      <div class="content">
         <div class="main">
-          @for (p of mainPanels(); track p.title) {
-            <section class="panel">
-              <div class="panel-head">
-                <h2>{{ p.title }}</h2>
-                <button
-                  type="button"
-                  class="btn btn-outline"
-                  (click)="open(p.link)"
-                >
-                  Tout voir
-                </button>
-              </div>
-              <ul class="rows">
-                @for (r of p.rows; track r.key) {
-                  <li class="row">
-                    <div class="row-text">
-                      <strong>{{ r.title }}</strong
-                      ><small>{{ r.sub }}</small>
-                    </div>
-                    @if (r.tag) {
-                      <span class="tag">{{ r.tag }}</span>
-                    }
-                    @if (r.action) {
-                      <button
-                        type="button"
-                        class="btn btn-primary"
-                        (click)="r.action.run()"
-                      >
-                        {{ r.action.label }}
-                      </button>
-                    }
-                  </li>
-                } @empty {
-                  <li class="empty">
-                    {{
-                      p.rows === undefined
-                        ? 'Chargement…'
-                        : p.rows === null
-                          ? 'Impossible de charger ces données. Rechargez la page.'
-                          : p.empty
-                    }}
-                  </li>
-                }
-              </ul>
-            </section>
-          }
+          <div class="charts">
+            @for (c of charts(); track c.title) { <app-dashboard-chart [chart]="c" /> }
+          </div>
+          <div class="panels">
+            @for (p of mainPanels(); track p.title) {
+              <section class="panel">
+                <header><h2>{{ p.title }}</h2><button type="button" class="chip" (click)="open(p.link)">Tout voir</button></header>
+                <ul>
+                  @for (r of p.rows; track r.key) {
+                    <li class="row">
+                      <div><strong>{{ r.title }}</strong><small>{{ r.sub }}</small></div>
+                      @if (r.tag) { <span class="tag">{{ r.tag }}</span> }
+                      @if (r.action) { <button type="button" class="chip" (click)="r.action.run()">{{ r.action.label }}</button> }
+                    </li>
+                  } @empty {
+                    <li class="empty">{{ p.rows === undefined ? 'Chargement…' : p.rows === null ? 'Impossible de charger ces données.' : p.empty }}</li>
+                  }
+                </ul>
+              </section>
+            }
+          </div>
         </div>
 
-        <aside class="side">
+        <aside class="rail" aria-label="Résumé">
           @if (spotlight(); as s) {
             <section class="spotlight">
-              <span class="spot-tag" [class.live]="s.live">{{
-                s.live ? 'En direct maintenant' : 'Prochaine séance'
-              }}</span>
+              <span class="spot-tag" [class.live]="s.live">{{ s.live ? 'En direct' : 'Prochaine séance' }}</span>
               <h2>{{ s.title }}</h2>
               <p>{{ s.sub }}</p>
-              <button type="button" class="btn" (click)="open(routes.meetings)">
-                {{ s.live ? 'Rejoindre' : 'Voir les réunions' }}
-              </button>
+              <button type="button" class="btn" (click)="open(routes.meetings)">{{ s.live ? 'Rejoindre' : 'Voir les réunions' }}</button>
             </section>
           }
           <section class="panel">
-            <div class="panel-head"><h2>Accès rapide</h2></div>
-            <div class="quick">
-              @for (q of quickActions(); track q.title) {
-                <button type="button" class="quick-btn" (click)="open(q.link)">
-                  <span class="quick-icon"
-                    ><app-meet-icon [name]="q.icon"
-                  /></span>
-                  <span class="quick-text"
-                    ><strong>{{ q.title }}</strong></span
-                  >
-                </button>
-              }
-            </div>
+            <h2>Raccourcis</h2>
+            @for (q of quickActions(); track q.title) {
+              <button type="button" class="mini-link" (click)="q.action ? q.action() : open(q.link)"><app-meet-icon [name]="q.icon" />{{ q.title }}</button>
+            }
           </section>
         </aside>
       </div>
-
-      @if (toast(); as msg) {
-        <div class="toast" role="status">{{ msg }}</div>
-      }
-    </div>
+    </main>
+    @if (toast(); as msg) { <div class="toast" role="status">{{ msg }}</div> }
   `,
-  styles: [
-    MEETING_THEME,
-    `
-      :host {
-        min-height: 100%;
-        background: var(--canvas);
-      }
-      svg {
-        width: 100%;
-        height: 100%;
-      }
-      h1,
-      h2,
-      h3,
-      p,
-      em {
-        margin: 0;
-        font-style: normal;
-      }
-      button {
-        font: inherit;
-      }
-      .dash {
-        display: flex;
-        width: min(1200px, 100%);
-        min-height: 100dvh;
-        flex-direction: column;
-        gap: 12px;
-        margin: 0 auto;
-        padding: 16px clamp(12px, 2.5vw, 24px) 32px;
-      }
-
-      /* ── En-tête (même rythme que la page Réunions) ── */
-      .page-header {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12px;
-      }
-      .page-header h1 {
-        margin: 3px 0 2px;
-        font-size: 1.3rem;
-        letter-spacing: -0.025em;
-      }
-      .subtitle {
-        color: var(--muted);
-        font-size: 0.74rem;
-      }
-      .ph-right {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-      }
-      .connection {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        padding: 3px 9px;
-        border-radius: 99px;
-        background: #dcfce7;
-        color: #15803d;
-        font-size: 0.6rem;
-        font-weight: 750;
-      }
-      .connection i {
-        width: 6px;
-        height: 6px;
-        border-radius: 50%;
-        background: var(--online);
-      }
-      .hero-avatar {
-        display: grid;
-        width: 32px;
-        height: 32px;
-        place-items: center;
-        border-radius: 50%;
-        background: var(--navy);
-        color: #fff;
-        font-size: 0.6rem;
-        font-weight: 800;
-      }
-
-      /* ── Indicateurs ── */
-      .metrics {
-        display: grid;
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        gap: 10px;
-      }
-      .metric-card,
-      .panel {
-        min-width: 0;
-        border: 1px solid var(--border);
-        border-radius: 12px;
-        background: var(--surface);
-      }
-      .metric-card {
-        position: relative;
-        display: flex;
-        flex-direction: column;
-        padding: 12px 14px 10px;
-        overflow: hidden;
-        transition:
-          border-color 140ms ease,
-          box-shadow 140ms ease;
-        animation: card-in 240ms ease-out backwards;
-      }
-      .metric-card::before {
-        content: '';
-        position: absolute;
-        left: 0;
-        top: 12px;
-        bottom: 12px;
-        width: 3px;
-        border-radius: 0 3px 3px 0;
-        background: var(--c);
-      }
-      .metric-card:hover {
-        border-color: #c7d2e5;
-        box-shadow: 0 8px 20px rgb(17 30 54 / 8%);
-      }
-      .metric-heading {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 6px;
-        color: var(--ink-secondary);
-        font-size: 0.68rem;
-        font-weight: 650;
-      }
-      .metric-icon {
-        display: grid;
-        width: 26px;
-        height: 26px;
-        flex: 0 0 26px;
-        place-items: center;
-        border-radius: 8px;
-        background: var(--navy-soft);
-        color: var(--navy);
-      }
-      .metric-icon app-meet-icon {
-        width: 14px;
-        height: 14px;
-      }
-      .metric-value {
-        margin: 7px 0 5px;
-        color: var(--ink);
-        font-size: clamp(1.3rem, 2.2vw, 1.55rem);
-        font-weight: 800;
-        letter-spacing: -0.03em;
-        line-height: 1.1;
-      }
-      .metric-foot {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-      }
-      .delta {
-        padding: 1px 7px;
-        border-radius: 99px;
-        font-size: 0.58rem;
-        font-weight: 750;
-      }
-      .delta.positive {
-        background: #dcfce7;
-        color: #15803d;
-      }
-      .delta.negative {
-        background: #fef3c7;
-        color: #92400e;
-      }
-      .delta.neutral {
-        background: var(--navy-soft);
-        color: var(--ink-secondary);
-      }
-      .metric-annotation {
-        margin-top: 6px;
-        color: var(--muted);
-        font-size: 0.62rem;
-        line-height: 1.35;
-      }
-
-      /* ── Panneaux ── */
-      .panel {
-        padding: 11px 12px;
-      }
-      .panel-head {
-        display: flex;
-        align-items: flex-start;
-        justify-content: space-between;
-        gap: 10px;
-        margin-bottom: 8px;
-      }
-      .panel-head h2 {
-        color: var(--ink);
-        font-size: 0.78rem;
-        font-weight: 800;
-        letter-spacing: -0.01em;
-      }
-      .kicker + h2 {
-        margin-top: 3px;
-      }
-      .panel-head p {
-        margin-top: 2px;
-        color: var(--muted);
-        font-size: 0.62rem;
-      }
-      .count {
-        display: grid;
-        min-width: 22px;
-        height: 18px;
-        place-items: center;
-        padding: 0 6px;
-        border-radius: 99px;
-        background: var(--navy-tint);
-        color: var(--navy);
-        font-size: 0.6rem;
-        font-weight: 800;
-      }
-      .alert-count {
-        padding: 2px 8px;
-        border-radius: 99px;
-        background: #fef3c7;
-        color: #92400e;
-        font-size: 0.58rem;
-        font-weight: 800;
-        white-space: nowrap;
-      }
-      .trend {
-        padding: 2px 8px;
-        border-radius: 99px;
-        background: #dcfce7;
-        color: #15803d;
-        font-size: 0.62rem;
-        font-weight: 750;
-        white-space: nowrap;
-      }
-      .trend.down {
-        background: #fef3c7;
-        color: #92400e;
-      }
-      .hint {
-        margin: -2px 0 6px;
-        color: var(--muted);
-        font-size: 0.64rem;
-      }
-
-      /* ── Graphique revenus ── */
-      .chart-grid {
-        display: grid;
-        grid-template-columns: minmax(0, 1.75fr) minmax(250px, 1fr);
-        gap: 10px;
-      }
-      .chart-wrapper {
-        display: flex;
-        gap: 8px;
-        margin-top: 6px;
-      }
-      .chart-y {
-        display: flex;
-        width: 26px;
-        height: 170px;
-        flex-direction: column;
-        align-items: flex-end;
-        justify-content: space-between;
-        margin-top: -5px;
-        color: var(--muted);
-        font-size: 0.58rem;
-        font-variant-numeric: tabular-nums;
-      }
-      .chart-area {
-        min-width: 0;
-        flex: 1;
-      }
-      .plot {
-        position: relative;
-        height: 170px;
-      }
-      .plot svg {
-        position: absolute;
-        inset: 0;
-        overflow: visible;
-      }
-      .cols {
-        position: absolute;
-        inset: 0;
-        display: flex;
-      }
-      .col {
-        position: relative;
-        flex: 1;
-        outline: 0;
-        cursor: crosshair;
-      }
-      .col .guide {
-        position: absolute;
-        top: 0;
-        bottom: 0;
-        left: 50%;
-        width: 0;
-        border-left: 1px dashed transparent;
-        transition: border-color 0.15s;
-      }
-      .col .dot {
-        position: absolute;
-        left: 50%;
-        width: 9px;
-        height: 9px;
-        margin: -4.5px 0 0 -4.5px;
-        border: 2px solid var(--accent);
-        border-radius: 50%;
-        background: #fff;
-        transition:
-          transform 0.15s,
-          background 0.15s;
-      }
-      .col.is-active .guide {
-        border-color: #bfd3f7;
-      }
-      .col.is-active .dot {
-        background: var(--accent);
-        box-shadow: 0 0 0 4px rgb(59 130 246 / 18%);
-        transform: scale(1.3);
-      }
-      .tip {
-        position: absolute;
-        z-index: 2;
-        display: flex;
-        flex-direction: column;
-        gap: 1px;
-        padding: 6px 9px;
-        border-radius: 8px;
-        background: var(--navy-deep);
-        color: #fff;
-        box-shadow: 0 12px 30px rgb(11 20 38 / 35%);
-        pointer-events: none;
-        transform: translate(-50%, calc(-100% - 12px));
-        transition:
-          left 0.18s,
-          top 0.18s;
-        white-space: nowrap;
-      }
-      .tip small {
-        color: #9db1d1;
-        font-size: 0.58rem;
-        font-weight: 600;
-      }
-      .tip strong {
-        font-size: 0.76rem;
-        font-weight: 800;
-      }
-      .tip em {
-        color: #86efac;
-        font-size: 0.58rem;
-        font-weight: 800;
-      }
-      .tip em.down {
-        color: #fcd34d;
-      }
-      .x-axis {
-        display: flex;
-        padding-top: 7px;
-        color: var(--muted);
-        font-size: 0.62rem;
-      }
-      .x-axis span {
-        flex: 1;
-        text-align: center;
-        transition: color 0.15s;
-      }
-      .x-axis span.is-active {
-        color: var(--navy);
-        font-weight: 800;
-      }
-
-      /* ── Donut ── */
-      .donut-wrap {
-        display: grid;
-        place-items: center;
-        margin: 6px 0 14px;
-      }
-      .donut {
-        position: relative;
-        display: grid;
-        width: 132px;
-        aspect-ratio: 1;
-        place-items: center;
-        border-radius: 50%;
-      }
-      .donut::before {
-        content: '';
-        position: absolute;
-        inset: 17px;
-        border-radius: 50%;
-        background: var(--surface);
-        box-shadow: inset 0 0 0 1px var(--border-subtle);
-      }
-      .donut-center {
-        position: relative;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-      }
-      .donut-center strong {
-        color: var(--ink);
-        font-size: 1.35rem;
-        font-weight: 800;
-        letter-spacing: -0.03em;
-      }
-      .donut-center small {
-        margin-top: 1px;
-        color: var(--muted);
-        font-size: 0.5rem;
-        font-weight: 800;
-        letter-spacing: 0.14em;
-      }
-      .donut-legend {
-        display: grid;
-        gap: 4px;
-      }
-      .donut-legend > div {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        padding: 5px 8px;
-        border-radius: 7px;
-        background: var(--canvas);
-        color: var(--ink-secondary);
-        font-size: 0.68rem;
-      }
-      .donut-legend i {
-        width: 8px;
-        height: 8px;
-        border-radius: 3px;
-        background: var(--dot);
-      }
-      .donut-legend strong {
-        margin-left: auto;
-        color: var(--ink);
-        font-weight: 800;
-      }
-
-      /* ── Grille ── */
-      .grid {
-        display: grid;
-        grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
-        align-items: start;
-        gap: 10px;
-      }
-      .main,
-      .side {
-        display: flex;
-        min-width: 0;
-        flex-direction: column;
-        gap: 10px;
-      }
-
-      /* ── Listes ── */
-      .rows {
-        display: flex;
-        flex-direction: column;
-        margin: 0;
-        padding: 0;
-        list-style: none;
-      }
-      .row {
-        display: flex;
-        align-items: center;
-        gap: 9px;
-        padding: 7px 6px;
-        border-radius: 8px;
-        transition: background 140ms ease;
-      }
-      .row + .row {
-        box-shadow: 0 -1px 0 var(--border-subtle);
-      }
-      .row:hover {
-        background: var(--canvas);
-        box-shadow: none;
-      }
-      .row:hover + .row {
-        box-shadow: none;
-      }
-      .row .btn {
-        min-height: 26px;
-        padding: 0 9px;
-      }
-      .row.is-done .row-text strong {
-        color: var(--muted);
-        text-decoration: line-through;
-      }
-      .row-text {
-        display: flex;
-        min-width: 0;
-        flex: 1;
-        flex-direction: column;
-        gap: 1px;
-      }
-      .row-text strong {
-        overflow: hidden;
-        color: var(--ink);
-        font-size: 0.72rem;
-        font-weight: 700;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-      .row-text small {
-        color: var(--muted);
-        font-size: 0.62rem;
-      }
-      .compact .row {
-        padding: 6px;
-      }
-      .empty {
-        padding: 14px 8px;
-        color: var(--muted);
-        font-size: 0.7rem;
-        text-align: center;
-        list-style: none;
-      }
-
-      .kind-icon {
-        display: grid;
-        width: 26px;
-        height: 26px;
-        flex: 0 0 26px;
-        place-items: center;
-        border-radius: 8px;
-        background: var(--navy-soft);
-        color: var(--navy);
-      }
-      .kind-icon app-meet-icon {
-        width: 14px;
-        height: 14px;
-      }
-      .avatar {
-        display: grid;
-        width: 26px;
-        height: 26px;
-        flex: 0 0 26px;
-        place-items: center;
-        border-radius: 50%;
-        background: var(--navy);
-        color: #fff;
-        font-size: 0.52rem;
-        font-weight: 800;
-      }
-      .avatar.sm {
-        width: 24px;
-        height: 24px;
-        flex-basis: 24px;
-        font-size: 0.48rem;
-      }
-      .activity-dot {
-        width: 8px;
-        height: 8px;
-        flex: 0 0 8px;
-        margin: 0 5px;
-        border-radius: 50%;
-      }
-      .time {
-        min-width: 40px;
-        padding: 4px 0;
-        border-radius: 8px;
-        background: var(--navy-soft);
-        color: var(--navy);
-        font-size: 0.64rem;
-        font-weight: 800;
-        font-variant-numeric: tabular-nums;
-        text-align: center;
-      }
-
-      .progress {
-        width: 80px;
-        height: 4px;
-        flex: 0 0 80px;
-        overflow: hidden;
-        border-radius: 4px;
-        background: var(--navy-tint);
-      }
-      .progress-bar {
-        height: 100%;
-        border-radius: 4px;
-        background: var(--navy);
-        transition: width 0.6s ease;
-      }
-      .progress.is-hot .progress-bar {
-        background: #f59e0b;
-      }
-      .pct {
-        width: 30px;
-        color: var(--ink);
-        font-size: 0.64rem;
-        font-weight: 800;
-        font-variant-numeric: tabular-nums;
-        text-align: right;
-      }
-      .meter {
-        height: 4px;
-        margin-bottom: 8px;
-        overflow: hidden;
-        border-radius: 4px;
-        background: var(--navy-tint);
-      }
-      .meter-bar {
-        height: 100%;
-        border-radius: 4px;
-        background: var(--online);
-        transition: width 0.4s ease;
-      }
-
-      .badge {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        padding: 1px 7px;
-        border-radius: 99px;
-        background: var(--navy-soft);
-        color: var(--ink-secondary);
-        font-size: 0.58rem;
-        font-weight: 750;
-        white-space: nowrap;
-      }
-      .badge i {
-        width: 5px;
-        height: 5px;
-        border-radius: 50%;
-        background: currentColor;
-      }
-      .badge.active,
-      .badge.live,
-      .badge.doc-valid {
-        background: #dcfce7;
-        color: #15803d;
-      }
-      .badge.upcoming,
-      .badge.done {
-        background: #dbeafe;
-        color: #1d4ed8;
-      }
-      .badge.pending,
-      .badge.doc-pending {
-        background: #fef3c7;
-        color: #92400e;
-      }
-      .badge.doc-missing {
-        background: var(--danger-soft);
-        color: var(--danger);
-      }
-      .tag {
-        padding: 1px 8px;
-        border-radius: 99px;
-        background: var(--navy-soft);
-        color: var(--ink-secondary);
-        font-size: 0.58rem;
-        font-weight: 700;
-        white-space: nowrap;
-      }
-      .btn.wide {
-        width: 100%;
-        margin-top: 8px;
-      }
-
-      /* ── Recherche & filtres (onglets soulignés, comme Réunions) ── */
-      .search {
-        display: flex;
-        height: 32px;
-        align-items: center;
-        gap: 7px;
-        margin-bottom: 8px;
-        padding: 0 9px;
-        border: 1px solid var(--border);
-        border-radius: 8px;
-        background: var(--surface);
-        color: var(--muted);
-      }
-      .search:focus-within {
-        border-color: var(--navy);
-        box-shadow: 0 0 0 3px rgb(17 30 54 / 10%);
-      }
-      .search svg {
-        width: 14px;
-        height: 14px;
-        flex: 0 0 14px;
-      }
-      .search input {
-        min-width: 0;
-        flex: 1;
-        border: 0;
-        outline: 0;
-        background: transparent;
-        color: var(--ink);
-        font: inherit;
-        font-size: 0.74rem;
-      }
-      .chips {
-        display: flex;
-        max-width: 100%;
-        gap: 2px;
-        margin-bottom: 8px;
-        overflow-x: auto;
-        border-bottom: 1px solid var(--border);
-      }
-      .chip {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        padding: 7px 10px 8px;
-        border: 0;
-        border-bottom: 2px solid transparent;
-        background: none;
-        color: var(--muted);
-        font-size: 0.72rem;
-        font-weight: 650;
-        white-space: nowrap;
-        cursor: pointer;
-      }
-      .chip:hover {
-        color: var(--navy);
-      }
-      .chip em {
-        min-width: 18px;
-        padding: 0 5px;
-        border-radius: 99px;
-        background: var(--navy-tint);
-        font-size: 0.6rem;
-        line-height: 16px;
-        text-align: center;
-      }
-      .chip.is-active {
-        border-bottom-color: var(--navy);
-        color: var(--navy);
-      }
-      .chip.is-active em {
-        background: var(--navy);
-        color: #fff;
-      }
-
-      .check {
-        display: grid;
-        width: 18px;
-        height: 18px;
-        flex: 0 0 18px;
-        place-items: center;
-        padding: 3px;
-        border: 1.5px solid #cbd5e1;
-        border-radius: 5px;
-        background: var(--surface);
-        color: transparent;
-        cursor: pointer;
-        transition:
-          background 140ms ease,
-          border-color 140ms ease;
-      }
-      .check:hover {
-        border-color: var(--navy);
-      }
-      .check.is-on {
-        border-color: var(--online);
-        background: var(--online);
-        color: #fff;
-      }
-
-      /* ── Annonces ── */
-      .composer {
-        display: flex;
-        align-items: flex-end;
-        gap: 7px;
-        margin-bottom: 10px;
-      }
-      .composer textarea {
-        min-width: 0;
-        flex: 1;
-        padding: 7px 10px;
-        border: 1px solid var(--border);
-        border-radius: 8px;
-        background: var(--canvas);
-        color: var(--ink);
-        font: inherit;
-        font-size: 0.74rem;
-        line-height: 1.45;
-        resize: vertical;
-      }
-      .composer textarea:focus {
-        border-color: var(--navy);
-        outline: 0;
-        background: var(--surface);
-      }
-      .bubbles {
-        display: flex;
-        flex-direction: column;
-        gap: 7px;
-        margin: 0;
-        padding: 0;
-        list-style: none;
-      }
-      .bubble {
-        padding: 8px 11px 6px;
-        border-left: 3px solid var(--accent);
-        border-radius: 4px 8px 8px 4px;
-        background: var(--canvas);
-      }
-      .bubble p {
-        color: var(--ink-secondary);
-        font-size: 0.72rem;
-        line-height: 1.5;
-        overflow-wrap: anywhere;
-      }
-      .bubble time {
-        display: block;
-        margin-top: 3px;
-        color: var(--muted);
-        font-size: 0.58rem;
-      }
-
-      /* ── Semaine ── */
-      .week {
-        display: grid;
-        grid-template-columns: repeat(7, 1fr);
-        gap: 3px;
-        margin-bottom: 8px;
-        padding: 2px;
-        border-radius: 8px;
-        background: var(--navy-tint);
-      }
-      .day {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 1px;
-        padding: 5px 0 6px;
-        border: 0;
-        border-radius: 6px;
-        background: transparent;
-        color: var(--ink-secondary);
-        cursor: pointer;
-        transition: background 140ms ease;
-      }
-      .day small {
-        color: var(--muted);
-        font-size: 0.5rem;
-        font-weight: 800;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-      }
-      .day strong {
-        font-size: 0.78rem;
-        font-weight: 800;
-      }
-      .day i {
-        width: 4px;
-        height: 4px;
-        border-radius: 50%;
-        background: transparent;
-      }
-      .day i.has {
-        background: #94a3b8;
-      }
-      .day:hover {
-        background: rgb(255 255 255 / 55%);
-      }
-      .day.is-today strong {
-        color: var(--accent);
-      }
-      .day.is-active {
-        background: var(--surface);
-        color: var(--navy);
-        box-shadow: 0 1px 4px rgb(17 30 54 / 14%);
-      }
-      .day.is-active i.has {
-        background: var(--accent);
-      }
-
-      .presence {
-        min-width: 62px;
-        padding: 3px 9px;
-        border: 1px solid var(--border);
-        border-radius: 99px;
-        background: var(--surface);
-        color: var(--muted);
-        font-size: 0.58rem;
-        font-weight: 800;
-        cursor: pointer;
-      }
-      .presence:hover {
-        background: var(--canvas);
-      }
-      .presence.is-present {
-        border-color: #bbf7d0;
-        background: #dcfce7;
-        color: #15803d;
-      }
-      .presence.is-absent {
-        border-color: #fecaca;
-        background: var(--danger-soft);
-        color: var(--danger);
-      }
-
-      /* ── Réunion à la une (même carte que dans Réunions) ── */
-      .spotlight {
-        display: flex;
-        flex-direction: column;
-        align-items: flex-start;
-        gap: 4px;
-        padding: 14px;
-        border-radius: 12px;
-        background: linear-gradient(
-          145deg,
-          var(--navy-hover),
-          var(--navy-deep)
-        );
-        color: #fff;
-        box-shadow: 0 10px 24px rgb(11 20 38 / 20%);
-      }
-      .spotlight h2 {
-        margin: 5px 0 0;
-        font-size: 0.9rem;
-        line-height: 1.35;
-      }
-      .spotlight p {
-        color: rgb(255 255 255 / 70%);
-        font-size: 0.66rem;
-      }
-      .spotlight .btn {
-        align-self: stretch;
-        margin-top: 8px;
-        background: #fff;
-        color: var(--navy);
-      }
-      .spotlight .btn app-meet-icon {
-        width: 13px;
-        height: 13px;
-      }
-      .spot-tag {
-        padding: 2px 8px;
-        border-radius: 99px;
-        background: rgb(255 255 255 / 14%);
-        font-size: 0.58rem;
-        font-weight: 800;
-      }
-      .spot-tag.live {
-        background: var(--online);
-        color: #062814;
-      }
-
-      /* ── Accès rapide ── */
-      .quick {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 6px;
-      }
-      .quick-btn {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        padding: 7px 8px;
-        border: 1px solid var(--border);
-        border-radius: 9px;
-        background: var(--surface);
-        color: inherit;
-        text-align: left;
-        cursor: pointer;
-        transition:
-          background 140ms ease,
-          border-color 140ms ease;
-      }
-      .quick-btn:hover {
-        border-color: #c7d2e5;
-        background: var(--canvas);
-      }
-      .quick-icon {
-        display: grid;
-        width: 26px;
-        height: 26px;
-        flex: 0 0 26px;
-        place-items: center;
-        border-radius: 8px;
-        background: var(--navy-soft);
-        color: var(--navy);
-      }
-      .quick-icon app-meet-icon {
-        width: 14px;
-        height: 14px;
-      }
-      .quick-text {
-        display: flex;
-        min-width: 0;
-        flex-direction: column;
-      }
-      .quick-text strong {
-        color: var(--ink);
-        font-size: 0.7rem;
-        font-weight: 700;
-      }
-      .quick-text small {
-        color: var(--muted);
-        font-size: 0.58rem;
-      }
-
-      @keyframes card-in {
-        from {
-          opacity: 0;
-          transform: translateY(6px);
-        }
-      }
-
-      /* ── Responsive ── */
-      @media (max-width: 1100px) {
-        .metrics {
-          grid-template-columns: repeat(2, minmax(0, 1fr));
-        }
-      }
-      @media (max-width: 960px) {
-        .grid,
-        .chart-grid {
-          grid-template-columns: 1fr;
-        }
-        .distribution-panel {
-          display: grid;
-          grid-template-columns: auto 1fr;
-          align-items: center;
-          column-gap: 18px;
-        }
-        .distribution-panel .panel-head {
-          grid-column: 1 / -1;
-        }
-        .donut-wrap {
-          margin: 4px 0;
-        }
-      }
-      @media (max-width: 640px) {
-        .connection {
-          display: none;
-        }
-        .metrics {
-          gap: 8px;
-        }
-        .metric-card {
-          padding: 11px 12px 9px;
-        }
-        .panel {
-          padding: 11px;
-        }
-        .plot,
-        .chart-y {
-          height: 150px;
-        }
-        .distribution-panel {
-          display: block;
-        }
-        .donut-wrap {
-          margin: 8px 0 12px;
-        }
-        .progress {
-          width: 48px;
-          flex-basis: 48px;
-        }
-        .quick {
-          grid-template-columns: 1fr;
-        }
-        .row {
-          flex-wrap: wrap;
-        }
-      }
-    `,
-  ],
+  styles: [MEETING_THEME, `
+    :host { display: block; min-height: 100%; background: var(--canvas); }
+    .page-wrap { display: flex; box-sizing: border-box; width: min(1200px, 100%); flex-direction: column; gap: 12px; margin: 0 auto; padding: 16px clamp(12px, 2.5vw, 24px) 32px; }
+    h1, h2, p, dl, dd, ul { margin: 0; } ul { padding: 0; list-style: none; }
+    .page-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+    h1 { font-size: 1.3rem; letter-spacing: -.025em; } .page-header p { margin-top: 2px; color: var(--muted); font-size: .74rem; }
+    .header-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1px; overflow: hidden; border: 1px solid var(--border); border-radius: 12px; background: var(--border); }
+    .stats > div { padding: 10px 12px; background: var(--surface); }
+    .stats dt, .stats small { color: var(--muted); font-size: .66rem; }
+    .stats dd { margin: 3px 0 1px; font-size: 1.1rem; font-weight: 800; }
+    .content { display: grid; grid-template-columns: minmax(0, 1fr) 250px; align-items: start; gap: 14px; }
+    .main, .rail { display: flex; min-width: 0; flex-direction: column; gap: 10px; }
+    .rail { position: sticky; top: 12px; }
+    .charts, .panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 10px; }
+    .panel { display: flex; min-width: 0; flex-direction: column; gap: 4px; padding: 11px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--ink); }
+    .panel header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .panel h2 { font-size: .78rem; }
+    .chip { height: 26px; padding: 0 9px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--ink-secondary); font: inherit; font-size: .66rem; font-weight: 650; white-space: nowrap; cursor: pointer; }
+    .row { display: flex; align-items: center; gap: 8px; padding: 7px 4px; }
+    .row + .row { border-top: 1px solid var(--border-subtle); }
+    .row > div { display: flex; min-width: 0; flex: 1; flex-direction: column; }
+    .row strong { overflow: hidden; font-size: .74rem; text-overflow: ellipsis; white-space: nowrap; }
+    .row small, .empty { color: var(--muted); font-size: .64rem; }
+    .empty { padding: 14px 4px; text-align: center; }
+    .tag { padding: 3px 8px; border-radius: 6px; background: var(--navy-soft); color: var(--ink-secondary); font-size: .64rem; font-weight: 700; white-space: nowrap; }
+    .spotlight { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 14px; border-radius: 12px; background: linear-gradient(145deg, var(--navy-hover), var(--navy-deep)); color: #fff; box-shadow: 0 10px 24px rgb(11 20 38 / 20%); }
+    .spotlight h2 { margin-top: 5px; color: #fff; font-size: 1rem; }
+    .spotlight p { color: rgb(255 255 255 / 70%); font-size: .66rem; }
+    .spotlight .btn { align-self: stretch; margin-top: 8px; background: #fff; color: var(--navy); }
+    .spot-tag { padding: 2px 8px; border-radius: 99px; background: rgb(255 255 255 / 14%); font-size: .58rem; font-weight: 800; }
+    .spot-tag.live { background: var(--online); color: #062814; }
+    .mini-link { display: flex; align-items: center; gap: 8px; padding: 6px; border: 0; border-radius: 7px; background: none; color: var(--ink); font: inherit; font-size: .7rem; font-weight: 650; text-align: left; cursor: pointer; }
+    .mini-link:hover, .chip:hover { background: var(--navy-soft); }
+    .mini-link app-meet-icon { width: 14px; height: 14px; }
+    button:focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; }
+    .page-wrap { gap: 16px; padding-block: 20px 40px; }
+    h1 { font-size: 1.5rem; }
+    .stats { gap: 10px; overflow: visible; border: 0; background: none; }
+    .stats > div { padding: 14px 16px; border: 1px solid var(--border); border-radius: 14px; }
+    .stats dt { font-size: .74rem; font-weight: 650; } .stats dd { font-size: 1.6rem; font-variant-numeric: tabular-nums; }
+    .main, .rail, .charts, .panels { gap: 14px; }
+    .panel { padding: 14px 16px; border-radius: 14px; } .panel h2 { font-size: .86rem; }
+    .row { padding: 9px 4px; } .row strong { font-size: .78rem; } .row small { font-size: .68rem; }
+    .spotlight { border-radius: 14px; box-shadow: none; }
+    .page-wrap { gap: 12px; padding-block: 14px 28px; }
+    h1 { font-size: 1.2rem; }
+    .stats { gap: 8px; }
+    .stats > div { padding: 9px 12px; border-radius: 10px; } .stats dd { font-size: 1.2rem; }
+    .main, .rail, .charts, .panels { gap: 10px; }
+    .panel { padding: 10px 12px; border-radius: 10px; } .panel h2 { font-size: .78rem; }
+    .row { padding: 6px 4px; } .row strong { font-size: .72rem; } .row small { font-size: .63rem; }
+    @media (max-width: 960px) { .content { grid-template-columns: minmax(0, 1fr); } .rail { position: static; order: -1; } .rail .panel { display: none; } }
+  `],
 })
 export class DashboardPageComponent implements OnInit {
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly api = inject(DashboardApi);
   private readonly meetingsService = inject(MeetingsService);
+  private readonly chatState = inject(ChatStateService);
 
   readonly routes = ROUTES;
   readonly user = this.auth.currentUser;
@@ -1515,6 +451,10 @@ export class DashboardPageComponent implements OnInit {
   /** Pour un élève ou un enseignant, l'API ne renvoie que ses classes. */
   private readonly myClasses = computed(() => this.classes());
 
+  readonly memberClasses = computed(() => this.classes());
+  readonly calendarClasses = computed(() => this.classes() ?? []);
+  readonly calendarMeetings = computed(() => this.meetingsService.meetings());
+
   private readonly meetings = computed(() =>
     this.meetingsService.meetings().filter((m) => m.status !== 'ended'),
   );
@@ -1599,7 +539,8 @@ export class DashboardPageComponent implements OnInit {
         ),
       ];
     }
-    const month = this.now.toISOString().slice(0, 7);
+    const now = new Date();
+    const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
     const list = [
       card(
         'Nouvelles demandes',
@@ -1615,9 +556,10 @@ export class DashboardPageComponent implements OnInit {
         'Encaissé ce mois',
         loaded(
           this.regs(),
-          () =>
-            this.paid()
-              .filter((p) => p.createdAt?.startsWith(month))
+          (regs) =>
+            regs
+              .flatMap((r) => r.payments)
+              .filter((p) => p.status === 'paid' && p.createdAt?.startsWith(month))
               .reduce((s, p) => s + p.amount, 0) + ' TND',
         ),
         'Paiements saisis ce mois et encaissés',
@@ -1667,22 +609,6 @@ export class DashboardPageComponent implements OnInit {
 
     if (!this.isAdmin()) {
       return [
-        {
-          title:
-            this.role() === 'teacher'
-              ? 'Mes classes à enseigner'
-              : 'Mes classes',
-          empty: 'Aucune classe ne vous est affectée.',
-          link: ROUTES.meetings,
-          rows: map(this.myClasses(), (c) => ({
-            key: c.id,
-            title: c.name,
-            tag: c.level,
-            sub: c.schedule.slots
-              .map((s) => `${DAYS[s.day]} ${s.start}–${s.end}`)
-              .join(', '),
-          })),
-        },
         {
           title: 'Derniers enregistrements',
           empty: 'Aucun enregistrement disponible.',
@@ -1810,10 +736,17 @@ export class DashboardPageComponent implements OnInit {
       title,
       icon,
       link: to,
+      action: null as (() => void) | null,
     });
+    const chat = {
+      title: 'Messages',
+      icon: 'chat' as IconName,
+      link: '',
+      action: () => this.chatState.open(),
+    };
     const common = [
       link('Réunions', 'calendar', ROUTES.meetings),
-      link('Messages', 'chat', ROUTES.chat),
+      chat,
     ];
     if (!this.isAdmin())
       return [...common, link('Enregistrements', 'camera', ROUTES.recordings)];

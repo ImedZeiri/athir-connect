@@ -57,6 +57,22 @@ const COLORS = ['#111e36', '#3b82f6', '#22c55e', '#f59e0b', '#94a3b8', '#8b5cf6'
     .bars li { margin-bottom: 10px; font-size: .7rem; } .bars div { display: flex; gap: 8px; margin-bottom: 4px; }
     .bars span { display: block; height: 7px; overflow: hidden; border-radius: 7px; background: var(--navy-tint); }
     .bars i { display: block; height: 100%; background: var(--navy); } .bars i.full { background: #f59e0b; }
+    :host { padding: 16px; border-radius: 14px; } h2 { margin-bottom: 16px; font-size: .92rem; }
+    .empty { display: grid; min-height: 130px; place-content: center; font-size: .76rem; }
+    .unit { margin-top: 12px; font-size: .7rem; }
+    .columns li { font-size: .7rem; } .columns i { min-height: 2px; border-radius: 6px 6px 0 0; }
+    .columns li:last-child i { background: var(--navy); }
+    .donut-box li, .bars li { font-size: .76rem; }
+    :host { padding: 12px 14px; border-radius: 12px; } h2 { margin-bottom: 10px; font-size: .78rem; }
+    .columns { height: 140px; } .columns i { width: min(60%, 26px); margin-inline: auto; border-radius: 4px 4px 0 0; background: #2f5fd0; }
+    .ring { width: 92px; height: 92px; } .ring strong { width: 64px; height: 64px; font-size: .95rem; }
+    .donut-box li, .bars li { font-size: .66rem; } .bars span { height: 5px; }
+    .empty { min-height: 100px; }
+    :host { padding: 14px 16px; border-radius: 14px; } h2 { font-size: .86rem; }
+    .columns { height: 160px; } .columns li:last-child i { background: var(--navy); }
+    :host { padding: 10px 12px; border-radius: 10px; } h2 { margin-bottom: 8px; font-size: .76rem; }
+    .columns { height: 112px; } .ring { width: 78px; height: 78px; } .ring strong { width: 54px; height: 54px; font-size: .82rem; }
+    .empty { min-height: 72px; }
   `],
 })
 export class DashboardChartComponent {

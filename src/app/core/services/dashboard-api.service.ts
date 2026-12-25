@@ -1,6 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { Observable, catchError, of } from 'rxjs';
+import { Observable, catchError, map, of } from 'rxjs';
 
 /** À VÉRIFIER avec vos contrôleurs NestJS : préfixe et chemins sont supposés. */
 const API = 'https://athir-api.vercel.app/api'; // en dev sans proxy : 'http://localhost:3000/api'
@@ -33,6 +33,12 @@ export interface Storage { used: number; quota: number; byMime: Record<string, n
 export interface SiteStatus { publishedAt: string | null; dirty: boolean; }
 export interface Comment { id: string; approved: boolean; }
 
+/**
+ * Montants en dinars. Un nombre reçu de l'API est en millimes (800000 = 800 TND) ;
+ * un texte vient d'une colonne décimale déjà en dinars ("800.000").
+ */
+const dinars = (v: number | string) => (typeof v === 'string' ? Number(v) : v / 1000);
+
 @Injectable({ providedIn: 'root' })
 export class DashboardApi {
   private readonly http = inject(HttpClient);
@@ -46,7 +52,15 @@ export class DashboardApi {
   classes() { return this.get<SchoolClass[]>(URLS.classes); }
   users() { return this.get<Account[]>(URLS.users); }
   myClasses() { return this.get<SchoolClass[]>(URLS.myClasses); }
-  registrations() { return this.get<Registration[]>(URLS.registrations); }
+  registrations() {
+    return this.get<Registration[]>(URLS.registrations).pipe(
+      map((list) => list && list.map((r) => ({
+        ...r,
+        price: r.price === null ? null : dinars(r.price),
+        payments: r.payments.map((p) => ({ ...p, amount: dinars(p.amount) })),
+      }))),
+    );
+  }
   recordings() { return this.get<Recording[]>(URLS.recordings); }
   conversations() { return this.get<Conversation[]>(URLS.conversations); }
   storage() { return this.get<Storage>(URLS.storage); }
