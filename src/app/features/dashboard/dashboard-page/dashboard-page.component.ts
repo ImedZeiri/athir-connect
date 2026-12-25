@@ -89,7 +89,11 @@ interface Metric {
 
       <dl class="stats">
         @for (m of metrics(); track m.label) {
-          <div><dt>{{ m.label }}</dt><dd>{{ m.value }}</dd><small>{{ m.note }}</small></div>
+          <div class="stat" [style.--c]="m.color">
+            <dt><span class="stat-icon" aria-hidden="true"><app-meet-icon [name]="m.icon" /></span>{{ m.label }}</dt>
+            <dd class="stat-value">{{ m.value }}</dd>
+            <dd class="stat-note">{{ m.note }}</dd>
+          </div>
         }
       </dl>
 
@@ -151,10 +155,15 @@ interface Metric {
     .page-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
     h1 { font-size: 1.3rem; letter-spacing: -.025em; } .page-header p { margin-top: 2px; color: var(--muted); font-size: .74rem; }
     .header-tools { display: flex; flex-wrap: wrap; gap: 8px; }
-    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1px; overflow: hidden; border: 1px solid var(--border); border-radius: 12px; background: var(--border); }
-    .stats > div { padding: 10px 12px; background: var(--surface); }
-    .stats dt, .stats small { color: var(--muted); font-size: .66rem; }
-    .stats dd { margin: 3px 0 1px; font-size: 1.1rem; font-weight: 800; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 10px; }
+    .stat { position: relative; display: flex; min-width: 0; flex-direction: column; gap: 6px; overflow: hidden; padding: 12px 14px; border: 1px solid var(--border); border-radius: 14px; background: linear-gradient(160deg, color-mix(in srgb, var(--c) 7%, var(--surface)), var(--surface) 60%); color: var(--ink); transition: border-color .15s, box-shadow .15s; }
+    .stat::before { content: ''; position: absolute; inset: 0 0 auto; height: 3px; background: var(--c); }
+    .stat:hover { border-color: color-mix(in srgb, var(--c) 35%, var(--border)); box-shadow: 0 6px 16px rgb(11 20 38 / 8%); }
+    .stat dt { display: flex; min-width: 0; align-items: center; gap: 8px; color: var(--ink-secondary); font-size: .7rem; font-weight: 650; line-height: 1.25; }
+    .stat-icon { display: grid; flex: none; width: 28px; height: 28px; place-items: center; border-radius: 8px; background: color-mix(in srgb, var(--c) 14%, var(--surface)); color: var(--c); }
+    .stat-icon app-meet-icon { width: 15px; height: 15px; }
+    .stat-value { font-size: 1.45rem; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+    .stat-note { color: var(--muted); font-size: .64rem; line-height: 1.3; }
     .content { display: grid; grid-template-columns: minmax(0, 1fr) 250px; align-items: start; gap: 14px; }
     .main, .rail { display: flex; min-width: 0; flex-direction: column; gap: 10px; }
     .rail { position: sticky; top: 12px; }
@@ -182,17 +191,12 @@ interface Metric {
     button:focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; }
     .page-wrap { gap: 16px; padding-block: 20px 40px; }
     h1 { font-size: 1.5rem; }
-    .stats { gap: 10px; overflow: visible; border: 0; background: none; }
-    .stats > div { padding: 14px 16px; border: 1px solid var(--border); border-radius: 14px; }
-    .stats dt { font-size: .74rem; font-weight: 650; } .stats dd { font-size: 1.6rem; font-variant-numeric: tabular-nums; }
     .main, .rail, .charts, .panels { gap: 14px; }
     .panel { padding: 14px 16px; border-radius: 14px; } .panel h2 { font-size: .86rem; }
     .row { padding: 9px 4px; } .row strong { font-size: .78rem; } .row small { font-size: .68rem; }
     .spotlight { border-radius: 14px; box-shadow: none; }
     .page-wrap { gap: 12px; padding-block: 14px 28px; }
     h1 { font-size: 1.2rem; }
-    .stats { gap: 8px; }
-    .stats > div { padding: 9px 12px; border-radius: 10px; } .stats dd { font-size: 1.2rem; }
     .main, .rail, .charts, .panels { gap: 10px; }
     .panel { padding: 10px 12px; border-radius: 10px; } .panel h2 { font-size: .78rem; }
     .row { padding: 6px 4px; } .row strong { font-size: .72rem; } .row small { font-size: .63rem; }
