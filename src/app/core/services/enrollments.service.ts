@@ -104,7 +104,9 @@ export class EnrollmentsService {
   }
   setWorkflow(id: number, steps: Step[]) { this.send('put', `${id}/workflow`, { steps }); }
 
-  setStatus(id: number, status: RegistrationStatus) { this.send('patch', `${id}/status`, { status }); }
+  setStatus(id: number, status: RegistrationStatus, refund?: boolean) {
+    this.send('patch', `${id}/status`, refund !== undefined ? { status, refund } : { status });
+  }
   setArchived(id: number, archived: boolean) { return this.http.patch<Registration>(`${API}/${id}/archive`, { archived }, this.options()); }
   addNote(id: number, text: string) { this.send('post', `${id}/notes`, { text }); }
   addPayment(id: number, amount: number, method: PaymentMethod, stepIndex: number, file?: File) {

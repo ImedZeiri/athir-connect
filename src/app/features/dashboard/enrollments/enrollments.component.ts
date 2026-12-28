@@ -632,7 +632,7 @@ export class EnrollmentsComponent implements OnInit, OnDestroy {
   }
   async reopen(r: Registration) {
     const ok = await this.dialog.ask({ title: 'Rouvrir l’inscription', message: `L’inscription de ${r.name} repassera en « ${r.price ? LABEL.awaiting_payment : LABEL.pre_registered} ».`, confirmLabel: 'Rouvrir' });
-    if (ok) this.svc.setStatus(r.id, 'pre_registered');
+    if (ok === true) this.svc.setStatus(r.id, 'pre_registered');
   }
   /** La liste « Inscrit » (pas « Pré-inscrit »). */
   private isEnrolledList(listId: number | null | undefined) {
@@ -670,14 +670,22 @@ export class EnrollmentsComponent implements OnInit, OnDestroy {
     this.notify('Note ajoutée.');
   }
   async cancel(r: Registration): Promise<boolean> {
-    const ok = await this.dialog.ask({
+    const hasPaid = r.payments.some(p => p.status === 'paid');
+    const paidTotal = r.payments.filter(p => p.status === 'paid').reduce((s, p) => s + p.amount, 0);
+    const choice = await this.dialog.ask({
       title: 'Annuler l’inscription',
-      message: `L’inscription de ${r.name} à « ${r.service} » sera annulée.`,
-      confirmLabel: 'Annuler l’inscription',
+      message: hasPaid
+        ? `${r.name} a versé ${paidTotal / 1000} TND pour « ${r.service} ». Comment souhaitez-vous traiter ces paiements ?`
+        : `Choisissez comment annuler l’inscription de ${r.name} à « ${r.service} ».`,
+      confirmLabel: 'Annuler avec remboursement',
+      confirmDesc: hasPaid ? `Les ${paidTotal / 1000} TND encaissés seront marqués comme remboursés.` : 'Les paiements seront marqués comme remboursés.',
+      cancelLabel: 'Annuler sans remboursement',
+      cancelDesc: 'L’inscription est annulée, aucun remboursement enregistré.',
       tone: 'danger',
     });
-    if (ok) this.svc.setStatus(r.id, 'cancelled');
-    return ok;
+    if (choice === null) return false;
+    this.svc.setStatus(r.id, 'cancelled', choice === true);
+    return true;
   }
 
   whatsapp(r: Registration, reminder = false): string {
@@ -729,6 +737,6 @@ export class EnrollmentsComponent implements OnInit, OnDestroy {
   rename(id: number, title: string, color: string) { if (title.trim()) this.svc.updateList({ id, title: title.trim(), color }); }
   async removeList(id: number, title: string) {
     const ok = await this.dialog.ask({ title: 'Supprimer la liste', message: `La liste « ${title} » sera supprimée.`, confirmLabel: 'Supprimer', tone: 'danger' });
-    if (ok) this.svc.removeList(id);
+    if (ok === true) this.svc.removeList(id);
   }
 }
