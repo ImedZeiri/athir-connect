@@ -209,6 +209,8 @@
   &.social-email { --brand: var(--footer-accent); }
 
   &.social-whatsapp { --brand: #25d366; }
+
+  &.social-linkedin { --brand: #0a66c2; }
 }
 
 /* ---------- Contact + petite carte ---------- */
@@ -603,5 +605,77 @@ input:focus-visible {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* ---------- Contact développeur ---------- */
+.footer-dev {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+
+  /* .footer-dev en plus : priorité sur les styles .social-* */
+  .social-icon {
+    position: relative;
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--footer-muted);
+    box-shadow: none;
+    transform: none;
+    transition: none;
+
+    svg {
+      width: 14px;
+      height: 14px;
+    }
+
+    /* aucun effet au survol : annule ceux de .social-icon */
+    &:hover,
+    &:focus-visible {
+      color: var(--footer-muted);
+      background: transparent;
+      box-shadow: none;
+      transform: none;
+    }
+  }
+}
+
+.footer-dev-label {
+  margin-inline-end: 8px;
+  padding-inline-end: 12px;
+  border-inline-end: 1px solid var(--footer-line);
+  color: var(--footer-muted);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: .02em;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+@media (max-width: 620px) {
+  .footer-dev {
+    order: 4;
+    flex-basis: 100%;
+    justify-content: center;
+    gap: 6px;
+    margin-top: 6px;
+
+    .social-icon {
+      width: 40px;
+      height: 40px;
+
+      svg {
+        width: 17px;
+        height: 17px;
+      }
+    }
+  }
+
+  .footer-dev-label {
+    white-space: normal;
   }
 }

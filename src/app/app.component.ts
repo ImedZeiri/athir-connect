@@ -132,6 +132,7 @@ export class AppComponent implements OnDestroy {
       'footer.service.languageTraining', 'footer.service.examPreparation',
       'footer.service.studentVisa', 'footer.service.diplomaEquivalence',
       'footer.service.immigration',
+      'footer.developerContact',
       'social.follow', 'social.facebook', 'social.instagram',
       'social.linkedin', 'social.youtube', 'social.tiktok'
     ]);

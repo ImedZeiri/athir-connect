@@ -86,6 +86,16 @@ export class SiteFooterComponent implements OnInit, OnChanges, OnDestroy {
     return this.language === 'ar' ? 'rtl' : 'ltr';
   }
 
+  get devContactLabel(): string {
+    const fallback: Record<string, string> = {
+      fr: 'Contact développeur',
+      en: 'Contact developer',
+      de: 'Entwickler kontaktieren',
+      ar: 'تواصل مع المطوّر'
+    };
+    return this.copy['footer.devContact'] || fallback[this.language] || fallback['fr'];
+  }
+
   get hasRoute(): boolean {
     return this.origin !== null;
   }
