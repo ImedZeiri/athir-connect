@@ -2711,67 +2711,8 @@ $bp-phone: 560px;
   to { transform: rotate(360deg); }
 }
 
-/* ============================================================
-   FIX AUTH + PANNEAUX JOIN / CREATE SUR MOBILE
-   Les panneaux restent dans le flux du menu burger : ils ne sont
-   plus positionnés en fixed à l'intérieur d'un parent scrollable
-   et animé (ce qui pouvait les découper ou les masquer).
-   ============================================================ */
-
 .site-header.is-auth .header-eyebrow {
-  display: none !important;
-}
-
-@media (max-width: 1100px) {
-  .site-header .primary-navigation.is-open .nav-utilities {
-    align-items: stretch;
-  }
-
-  .site-header .primary-navigation.is-open .nav-utilities .join-wrap {
-    order: 3;
-    display: flex;
-    flex: 1 1 100%;
-    flex-direction: column;
-    align-items: stretch;
-    width: 100%;
-    min-width: 0;
-  }
-
-  .site-header .primary-navigation.is-open .join-wrap > .cta-link {
-    width: 100%;
-    justify-content: center;
-  }
-
-  .site-header .primary-navigation.is-open .join-wrap > .join-dropdown {
-    position: relative !important;
-    inset: auto !important;
-    display: block;
-    flex: 0 1 auto;
-    width: 100% !important;
-    min-width: 0 !important;
-    max-width: none;
-    max-height: min(62dvh, 560px) !important;
-    margin: 10px 0 2px;
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    transform: none;
-    transform-origin: top center;
-    z-index: 50;
-    -webkit-overflow-scrolling: touch;
-  }
-
-  .site-header .primary-navigation.is-open .join-wrap > .join-dropdown.create-menu {
-    width: 100% !important;
-    max-width: none;
-  }
-}
-
-@media (max-width: 560px) {
-  .site-header .primary-navigation.is-open .join-wrap > .join-dropdown {
-    max-height: min(58dvh, 500px) !important;
-    margin-top: 8px;
-  }
+  display: none;
 }
 
 /* ============================================================
@@ -2840,7 +2781,7 @@ $bp-phone: 560px;
 
 /* ----- Tactile : cibles plus grandes, pas de zoom iOS à la saisie (16px) ----- */
 @media (pointer: coarse) {
-  .site-header .join-wrap .join-dropdown {
+  .site-header .join-dropdown {
     .join-modal-close {
       width: 40px;
       height: 40px;
@@ -2859,5 +2800,105 @@ $bp-phone: 560px;
     .invite-copy {
       min-height: 44px;
     }
+  }
+}
+
+/* ============================================================
+   11. FENÊTRES REJOINDRE / CRÉER
+   ============================================================ */
+.dialog-layer {
+  display: contents;
+}
+
+.site-header .dialog-layer > .join-dropdown {
+  position: fixed;
+  inset: calc(var(--frame-h) + 11px) var(--frame-pad) auto auto;
+  max-block-size: calc(100dvh - var(--frame-h) - 24px);
+
+  &:not(.create-menu) {
+    width: min(360px, calc(100vw - 24px));
+  }
+
+  /* Tablette et mobile : panneau en bas, fond assombri */
+  @include below($bp-nav) {
+    inset: auto 12px max(12px, env(safe-area-inset-bottom)) 12px;
+    width: auto;
+    max-width: 480px;
+    max-block-size: calc(100dvh - 24px);
+    margin-inline: auto;
+    box-shadow: 0 0 0 100vmax rgb(10 18 36 / 45%);
+    transform-origin: bottom center;
+  }
+}
+
+/* ============================================================
+   12. AJUSTEMENTS RESPONSIVES
+   ============================================================ */
+
+/* Portables étroits : on allège avant que la barre ne déborde */
+@media (min-width: 1101px) and (max-width: 1360px) {
+  .site-header .header-eyebrow,
+  .site-header.is-auth .nav-icon,
+  .site-header.is-auth .brand-type,
+  .site-header.is-auth .user-toggle .user-meta {
+    display: none;
+  }
+}
+
+@include below($bp-nav) {
+  .site-header {
+    .header-brand {
+      flex: 0 1 auto;
+      min-width: 0;
+      margin-inline-end: auto;
+    }
+
+    /* Ordre : marque … notifications, burger */
+    .notification-menu-wrap { margin-inline-start: 0; }
+    .menu-toggle { order: 2; flex: 0 0 auto; width: 44px; height: 44px; }
+    .notification-toggle { width: 44px; height: 44px; }
+
+    .join-wrap {
+      order: 3;
+      flex: 1 1 100%;
+    }
+
+    .join-wrap > .cta-link { width: 100%; }
+
+    .language-picker.is-open {
+      flex: 1 1 100%;
+      flex-direction: column;
+    }
+
+    .language-menu {
+      position: static;
+      width: 100%;
+      margin-top: 8px;
+    }
+  }
+}
+
+@include below($bp-phone) {
+  .site-header {
+    .brand-lockup { max-width: 100%; gap: 8px; }
+    .brand-type { min-width: 0; }
+
+    .brand-name,
+    .brand-tagline {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .toggle-check { white-space: normal; }
+  }
+}
+
+@media (max-width: 359px) {
+  .site-header {
+    --frame-pad: 10px;
+
+    .brand-tagline { display: none; }
+    .header-frame { gap: 6px; }
   }
 }

@@ -25,7 +25,7 @@
       </a>
     </div>
 
-    @if (!isLoggedIn) {
+    @if (showPublicControls) {
       <p class="header-eyebrow">
         <span class="eyebrow-rule" aria-hidden="true"></span>
         {{ copy['header.eyebrow'] || t('header.eyebrow') }}
@@ -70,7 +70,7 @@
       </div>
 
       <div class="nav-utilities">
-        @if (!isLoggedIn) {
+        @if (showPublicControls) {
           <div
             class="language-picker"
             [class.is-open]="languageMenuOpen"
@@ -148,7 +148,126 @@
                 }
                 <span>{{ t(action.key) }}</span>
               </button>
+            </div>
+          }
 
+          <div class="user-menu">
+            <button
+              #userToggle
+              class="user-toggle"
+              type="button"
+              aria-haspopup="menu"
+              [attr.aria-expanded]="userMenuOpen"
+              [attr.aria-controls]="userMenuOpen ? 'user-account-menu' : null"
+              [attr.aria-label]="t('app.userMenu')"
+              (click)="toggleUserMenu()"
+            >
+              <span class="user-avatar" aria-hidden="true">
+                @if (checkingAccount()) {
+                  <span class="header-spinner"></span>
+                } @else {
+                  {{ u.avatar }}
+                  <span class="status-dot"></span>
+                }
+              </span>
+              <span class="user-meta">
+                <span class="user-name">{{ u.name }}</span>
+                <span class="user-role">{{ checkingAccount() ? t('app.loading') : t('app.role.' + u.role) }}</span>
+              </span>
+              <svg class="user-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3"></path></svg>
+            </button>
+
+            @if (userMenuOpen) {
+              <div class="user-dropdown" id="user-account-menu" role="menu">
+                <div class="user-dropdown-head">
+                  <span class="user-avatar large" aria-hidden="true">{{ u.avatar }}</span>
+                  <span class="user-meta">
+                    <span class="user-name">{{ u.name }}</span>
+                    <span class="user-email">{{ u.email }}</span>
+                    <span class="role-badge" [attr.data-role]="u.role">{{ t('app.role.' + u.role) }}</span>
+                  </span>
+                </div>
+                <a class="dropdown-item" role="menuitem" routerLink="/dashboard" (click)="closeMenu()">
+                  {{ t('app.dashboard') }}
+                </a>
+                @if (isCreateCta) {
+                  <a class="dropdown-item" role="menuitem" routerLink="/settings/home" (click)="closeMenu()">
+                    {{ t('app.homeSettings') }}
+                  </a>
+                }
+                <a class="dropdown-item" role="menuitem" routerLink="/" (click)="closeMenu()">
+                  {{ t('app.backSite') }}
+                </a>
+                <button class="dropdown-item danger" type="button" role="menuitem" (click)="logout()">
+                  {{ t('app.logout') }}
+                </button>
+              </div>
+            }
+          </div>
+        } @else if (isLoggedIn) {
+          <span class="login-link" aria-live="polite">{{ t('app.loading') }}</span>
+        } @else if (showPublicControls) {
+          <button class="login-link" type="button" (click)="openLogin()">{{ t('app.login') }}</button>
+        }
+      </div>
+    </nav>
+
+    @if (isLoggedIn) {
+      <div class="notification-menu-wrap">
+      <button
+        type="button"
+        class="notification-toggle"
+        [attr.aria-expanded]="notificationsOpen"
+        [attr.aria-label]="t('app.notifications')"
+        (click)="toggleNotifications()"
+      >
+        <svg class="notification-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M18 9a6 6 0 0 0-12 0c0 6.5-2.5 7-2.5 9h17c0-2-2.5-2.5-2.5-9Z" />
+          <path d="M9.5 21h5" />
+          <path d="M3.5 9.5a8 8 0 0 1 1.25-4.3M20.5 9.5a8 8 0 0 0-1.25-4.3" />
+        </svg>
+        @if (notifications.unreadCount() > 0) {
+          <b class="notification-count">{{ notifications.unreadCount() }}</b>
+        }
+      </button>
+      @if (notificationsOpen) {
+        <div class="notification-menu" role="region" [attr.aria-label]="t('app.notifications')">
+          <div class="notification-head">
+            <strong>{{ t('app.notifications') }}</strong>
+            @if (notifications.unreadCount() > 0) {
+              <button type="button" (click)="notifications.markAllRead()">{{ t('app.notifications.markAll') }}</button>
+            }
+          </div>
+          @for (item of notifications.items(); track item.id) {
+            <article class="notification-item" [class.unread]="!item.readAt" (click)="readNotification(item.id)">
+              <strong>{{ item.title }}</strong>
+              <p>{{ item.message }}</p>
+              <small>{{ item.createdAt | date:'short' }}</small>
+              @if (!item.readAt) {
+                <button
+                  type="button"
+                  class="notification-read-button"
+                  (click)="readNotification(item.id); $event.stopPropagation()"
+                >
+                  {{ t('app.notifications.markRead') }}
+                </button>
+              }
+              @if (role === 'manager' && item.whatsappUrl && !item.whatsappSent) {
+                <a [href]="item.whatsappUrl" target="_blank" rel="noopener" (click)="$event.stopPropagation()">{{ t('app.notifications.whatsapp') }}</a>
+              }
+            </article>
+          } @empty {
+            <p class="notification-empty">{{ t('app.notifications.empty') }}</p>
+          }
+        </div>
+      }
+      </div>
+    }
+  </div>
+
+  <!-- Fenêtres hors du menu : visibles même quand le menu mobile est fermé. -->
+  @if (user && cta) {
+    <div class="dialog-layer">
               @if (joinModalOpen) {
                 <div
                   class="join-dropdown"
@@ -157,6 +276,7 @@
                   aria-modal="true"
                   aria-labelledby="join-modal-title"
                   (keydown)="trapFocus($event)"
+                  (click)="$event.stopPropagation()"
                 >
                   <div class="join-dropdown-head">
                     <span class="user-avatar" aria-hidden="true">
@@ -413,7 +533,7 @@
                         <code class="cred-value" style="overflow-wrap: anywhere">{{ inviteLink }}</code>
                       </div>
                       <button type="button" class="dropdown-item invite-copy" (click)="copyInvitation()">
-                        {{ copiedField === 'invite' ? t('app.create.copied') : t('app.create.copy') }}
+                        {{ copiedField === 'invite' ? t('app.create.inviteCopied') : t('app.create.copyInvite') }}
                       </button>
                       @if (copyError) {
                         <p class="join-form-error" role="alert">{{ copyError }}</p>
@@ -431,121 +551,6 @@
                   }
                   </div>
               }
-            </div>
-          }
-
-          <div class="user-menu">
-            <button
-              #userToggle
-              class="user-toggle"
-              type="button"
-              aria-haspopup="menu"
-              [attr.aria-expanded]="userMenuOpen"
-              [attr.aria-controls]="userMenuOpen ? 'user-account-menu' : null"
-              [attr.aria-label]="t('app.userMenu')"
-              (click)="toggleUserMenu()"
-            >
-              <span class="user-avatar" aria-hidden="true">
-                @if (checkingAccount()) {
-                  <span class="header-spinner"></span>
-                } @else {
-                  {{ u.avatar }}
-                  <span class="status-dot"></span>
-                }
-              </span>
-              <span class="user-meta">
-                <span class="user-name">{{ u.name }}</span>
-                <span class="user-role">{{ checkingAccount() ? t('app.loading') : t('app.role.' + u.role) }}</span>
-              </span>
-              <svg class="user-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="m3 4.5 3 3 3-3"></path></svg>
-            </button>
-
-            @if (userMenuOpen) {
-              <div class="user-dropdown" id="user-account-menu" role="menu">
-                <div class="user-dropdown-head">
-                  <span class="user-avatar large" aria-hidden="true">{{ u.avatar }}</span>
-                  <span class="user-meta">
-                    <span class="user-name">{{ u.name }}</span>
-                    <span class="user-email">{{ u.email }}</span>
-                    <span class="role-badge" [attr.data-role]="u.role">{{ t('app.role.' + u.role) }}</span>
-                  </span>
-                </div>
-                <a class="dropdown-item" role="menuitem" routerLink="/dashboard" (click)="closeMenu()">
-                  {{ t('app.dashboard') }}
-                </a>
-                @if (isCreateCta) {
-                  <a class="dropdown-item" role="menuitem" routerLink="/settings/home" (click)="closeMenu()">
-                    {{ t('app.homeSettings') }}
-                  </a>
-                }
-                <a class="dropdown-item" role="menuitem" routerLink="/" (click)="closeMenu()">
-                  {{ t('app.backSite') }}
-                </a>
-                <button class="dropdown-item danger" type="button" role="menuitem" (click)="logout()">
-                  {{ t('app.logout') }}
-                </button>
-              </div>
-            }
-          </div>
-        } @else if (isLoggedIn) {
-          <span class="login-link" aria-live="polite">{{ t('app.loading') }}</span>
-        } @else {
-          <button class="login-link" type="button" (click)="openLogin()">{{ t('app.login') }}</button>
-        }
-      </div>
-    </nav>
-
-    @if (isLoggedIn) {
-      <div class="notification-menu-wrap">
-      <button
-        type="button"
-        class="notification-toggle"
-        [attr.aria-expanded]="notificationsOpen"
-        aria-label="Notifications"
-        (click)="toggleNotifications()"
-      >
-        <svg class="notification-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path d="M18 9a6 6 0 0 0-12 0c0 6.5-2.5 7-2.5 9h17c0-2-2.5-2.5-2.5-9Z" />
-          <path d="M9.5 21h5" />
-          <path d="M3.5 9.5a8 8 0 0 1 1.25-4.3M20.5 9.5a8 8 0 0 0-1.25-4.3" />
-        </svg>
-        @if (notifications.unreadCount() > 0) {
-          <b class="notification-count">{{ notifications.unreadCount() }}</b>
-        }
-      </button>
-      @if (notificationsOpen) {
-        <div class="notification-menu" role="region" aria-label="Notifications">
-          <div class="notification-head">
-            <strong>Notifications</strong>
-            @if (notifications.unreadCount() > 0) {
-              <button type="button" (click)="notifications.markAllRead()">Tout marquer lu</button>
-            }
-          </div>
-          @for (item of notifications.items(); track item.id) {
-            <article class="notification-item" [class.unread]="!item.readAt" (click)="readNotification(item.id)">
-              <strong>{{ item.title }}</strong>
-              <p>{{ item.message }}</p>
-              <small>{{ item.createdAt | date:'short' }}</small>
-              @if (!item.readAt) {
-                <button
-                  type="button"
-                  class="notification-read-button"
-                  (click)="readNotification(item.id); $event.stopPropagation()"
-                >
-                  Marquer comme lu
-                </button>
-              }
-              @if (role === 'manager' && item.whatsappUrl && !item.whatsappSent) {
-                <a [href]="item.whatsappUrl" target="_blank" rel="noopener" (click)="$event.stopPropagation()">Préparer WhatsApp</a>
-              }
-            </article>
-          } @empty {
-            <p class="notification-empty">Aucune notification.</p>
-          }
-        </div>
-      }
-      </div>
-    }
-  </div>
-
+    </div>
+  }
 </header>

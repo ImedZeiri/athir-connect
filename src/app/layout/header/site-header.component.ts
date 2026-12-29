@@ -170,6 +170,11 @@ const FALLBACK_LABELS: Record<string, Dict> = {
     'app.create.done': 'Terminer',
     'app.create.another': 'Créer une autre réunion',
     'app.close': 'Fermer',
+    'app.notifications': 'Notifications',
+    'app.notifications.markAll': 'Tout marquer lu',
+    'app.notifications.markRead': 'Marquer comme lu',
+    'app.notifications.whatsapp': 'Préparer WhatsApp',
+    'app.notifications.empty': 'Aucune notification.',
     'app.create.copyInvite': 'Copier l\'invitation',
     'app.create.inviteCopied': 'Invitation copiée',
     'app.create.inviteMessage':
@@ -280,6 +285,11 @@ const FALLBACK_LABELS: Record<string, Dict> = {
     'app.create.done': 'Done',
     'app.create.another': 'Create another meeting',
     'app.close': 'Close',
+    'app.notifications': 'Notifications',
+    'app.notifications.markAll': 'Mark all as read',
+    'app.notifications.markRead': 'Mark as read',
+    'app.notifications.whatsapp': 'Prepare WhatsApp',
+    'app.notifications.empty': 'No notifications.',
     'app.create.copyInvite': 'Copy invitation',
     'app.create.inviteCopied': 'Invitation copied',
     'app.create.inviteMessage':
@@ -390,6 +400,11 @@ const FALLBACK_LABELS: Record<string, Dict> = {
     'app.create.done': 'Fertig',
     'app.create.another': 'Weiteres Meeting erstellen',
     'app.close': 'Schließen',
+    'app.notifications': 'Benachrichtigungen',
+    'app.notifications.markAll': 'Alle als gelesen markieren',
+    'app.notifications.markRead': 'Als gelesen markieren',
+    'app.notifications.whatsapp': 'WhatsApp vorbereiten',
+    'app.notifications.empty': 'Keine Benachrichtigungen.',
     'app.create.copyInvite': 'Einladung kopieren',
     'app.create.inviteCopied': 'Einladung kopiert',
     'app.create.inviteMessage':
@@ -500,6 +515,11 @@ const FALLBACK_LABELS: Record<string, Dict> = {
     'app.create.done': 'تم',
     'app.create.another': 'إنشاء اجتماع آخر',
     'app.close': 'إغلاق',
+    'app.notifications': 'الإشعارات',
+    'app.notifications.markAll': 'تحديد الكل كمقروء',
+    'app.notifications.markRead': 'تحديد كمقروء',
+    'app.notifications.whatsapp': 'تحضير رسالة واتساب',
+    'app.notifications.empty': 'لا توجد إشعارات.',
     'app.create.copyInvite': 'نسخ الدعوة',
     'app.create.inviteCopied': 'تم نسخ الدعوة',
     'app.create.inviteMessage':
@@ -633,7 +653,7 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   @HostBinding('class.create-menu-open') get createMenuLayer(): boolean {
-    return this.createMenuOpen;
+    return this.createMenuOpen || this.joinModalOpen;
   }
 
   /** Première vérification du compte, puis changement de page. */
@@ -725,7 +745,7 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
         this.userMenuOpen = false;
         this.closeLanguageMenu();
         this.closeJoinModal();
-        this.closeCreateMenu();
+        this.closeCreateMenu(false, false);
         this.openJoinFromInviteLink(event.urlAfterRedirects);
       });
   }
@@ -772,7 +792,7 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
         if (!roleChanged) return;
         this.closeMenu();
         this.closeJoinModal();
-        this.closeCreateMenu();
+        this.closeCreateMenu(false, false);
         void this.router.navigate(['/dashboard']);
       });
   }
@@ -783,6 +803,11 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
 
   get isLoggedIn(): boolean {
     return this.auth.isLoggedIn();
+  }
+
+  /** Langue, accroche et connexion : seulement quand on sait que le visiteur n'est pas connecté. */
+  get showPublicControls(): boolean {
+    return this.clientReady() && !this.isLoggedIn;
   }
 
   get role(): UserRole | null {
@@ -933,6 +958,12 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
     }
   }
 
+  /** Repasser en grand écran referme le menu mobile. */
+  @HostListener('window:resize')
+  handleResize(): void {
+    if (this.menuOpen && window.innerWidth > 1100) this.closeMenu();
+  }
+
   toggleMenu(): void {
     this.menuOpen = !this.menuOpen;
     this.closeLanguageMenu();
@@ -1060,6 +1091,7 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
   onDocumentClick(event: MouseEvent): void {
     const target = event.target as Node | null;
     const host = this.host.nativeElement as HTMLElement;
+    if (target && !target.isConnected) return;
 
     if (this.menuOpen && target && !host.contains(target)) {
       this.closeMenu();
@@ -1131,8 +1163,10 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   toggleNotifications(): void {
-    this.notificationsOpen = !this.notificationsOpen;
-    if (this.notificationsOpen) this.notifications.load();
+    const open = !this.notificationsOpen;
+    this.closeMenu();
+    this.notificationsOpen = open;
+    if (open) this.notifications.load();
   }
 
   readNotification(id: number): void {
@@ -1156,7 +1190,7 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
 
   openJoinModal(): void {
     this.closeMenu();
-    this.closeCreateMenu();
+    this.closeCreateMenu(false, false);
     this.joinModalOpen = true;
     this.joinMeetingId = '';
     this.joinPassword = '';
@@ -1176,7 +1210,13 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
     this.joinPassword = '';
     this.joinSubmitted = false;
     this.joinError = null;
-    if (wasOpen && restoreFocus) this.ctaButton?.nativeElement.focus();
+    if (wasOpen && restoreFocus) this.focusCta();
+  }
+
+  /** Sur mobile, le CTA est caché dans le menu fermé : le focus revient au bouton burger. */
+  private focusCta(): void {
+    const cta = this.ctaButton?.nativeElement;
+    (cta && cta.offsetParent !== null ? cta : this.menuToggle?.nativeElement)?.focus();
   }
 
   private focusJoinContent(): void {
@@ -1246,7 +1286,7 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
     this.focusCreateContent();
   }
 
-  closeCreateMenu(restoreFocus = false): void {
+  closeCreateMenu(restoreFocus = false, redirect = true): void {
     if (!this.createMenuOpen && !this.createdMeeting) return;
     const wasOpen = this.createMenuOpen;
     const hadCreated = !!this.createdMeeting;
@@ -1256,8 +1296,8 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
     this.showPassword = false;
     this.resetCreateDraft();
     this.createdMeeting = null;
-    if (wasOpen && restoreFocus) this.ctaButton?.nativeElement.focus();
-    if (hadCreated) void this.router.navigateByUrl('/meetings');
+    if (wasOpen && restoreFocus) this.focusCta();
+    if (hadCreated && redirect) void this.router.navigateByUrl('/meetings');
   }
 
   startAnotherMeeting(): void {
@@ -1362,7 +1402,7 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   viewCreatedMeeting(): void {
-    this.closeCreateMenu();
+    this.closeCreateMenu(false, false);
     void this.router.navigateByUrl('/meetings');
   }
 
@@ -1517,7 +1557,6 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
     this.createRecordingEnabled = false;
     this.createWaitingRoomEnabled = false;
     this.createSubmitted = false;
-    this.createPending = false;
     this.createError = null;
   }
 
