@@ -33,7 +33,7 @@ export class StudentAccountComponent implements OnInit {
   readonly message = signal('');
   private readonly dialog = inject(ConfirmService);
 
-  ngOnInit() { this.accounts.loadClasses().subscribe(); }
+  ngOnInit() { this.accounts.loadClasses().subscribe({ error: () => this.message.set('Chargement des classes impossible.') }); }
 
   async assign() {
     const name = this.accounts.classes().find(c => c.id === this.classId())?.name ?? '';

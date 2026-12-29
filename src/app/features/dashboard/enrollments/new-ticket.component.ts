@@ -1,12 +1,8 @@
-import { HttpClient } from '@angular/common/http';
 import { Component, Input, inject, signal } from '@angular/core';
 import { AccountsService } from '../../../core/services/accounts.service';
 import { EnrollmentsService } from '../../../core/services/enrollments.service';
 import { ENR_STYLES } from './enrollments.styles';
 import { ConfirmService } from './confirm-dialog';
-
-/** À VÉRIFIER : route de création des inscriptions côté NestJS. */
-const TICKETS_API = 'https://athir-api.vercel.app/api/registrations';
 
 @Component({
   selector: 'app-new-ticket',
@@ -42,7 +38,6 @@ const TICKETS_API = 'https://athir-api.vercel.app/api/registrations';
 export class NewTicketComponent {
   @Input({ required: true }) listId!: number;
   @Input() services: string[] = [];
-  private readonly http = inject(HttpClient);
   private readonly accounts = inject(AccountsService);
   private readonly svc = inject(EnrollmentsService);
   private readonly dialog = inject(ConfirmService);
@@ -52,9 +47,9 @@ export class NewTicketComponent {
   readonly studentId = signal(0);
   readonly formation = signal('');
 
-  /** Un élève = un ticket : on écarte ceux dont l’email a déjà un dossier. */
+  /** Un élève = un ticket en cours : un dossier annulé ne bloque pas. */
   freeStudents() {
-    const taken = new Set(this.svc.registrations().map(r => r.email.trim().toLowerCase()));
+    const taken = new Set(this.svc.registrations().filter(r => r.status !== 'cancelled').map(r => r.email.trim().toLowerCase()));
     return this.accounts.accounts().filter(a => a.role === 'student' && !taken.has(a.email.trim().toLowerCase()));
   }
   show() {
@@ -70,7 +65,7 @@ export class NewTicketComponent {
     if (!(await this.dialog.ask({ title: 'Créer le ticket', message: `Créer un dossier pour ${s.name} en « ${this.formation()} » ?`, confirmLabel: 'Créer' }))) return;
     this.busy.set(true);
     this.error.set('');
-    this.http.post(TICKETS_API, { studentId: s.id, name: s.name, email: s.email, phone: s.phone, service: this.formation(), listId: this.listId }).subscribe({
+    this.svc.createTicket({ name: s.name, email: s.email, phone: s.phone || undefined, service: this.formation(), listId: this.listId }).subscribe({
       next: () => { this.busy.set(false); this.open.set(false); this.svc.load(); },
       error: e => { this.busy.set(false); this.error.set(e.error?.message ?? 'Création impossible.'); },
     });

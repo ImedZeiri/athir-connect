@@ -1,6 +1,6 @@
 import { Component, Input, inject } from '@angular/core';
 import { DecimalPipe, NgTemplateOutlet } from '@angular/common';
-import { EnrollmentsService, PaymentMethod, PaymentStatus, Registration, stepViews } from '../../../core/services/enrollments.service';
+import { EnrollmentsService, PaymentMethod, PaymentStatus, Registration, needsProof, stepViews } from '../../../core/services/enrollments.service';
 import { ENR_STYLES } from './enrollments.styles';
 import { ConfirmService } from './confirm-dialog';
 
@@ -27,11 +27,11 @@ import { ConfirmService } from './confirm-dialog';
           <div class="content">
             @for (p of tranches(v.step.id); track p.id) { <ng-container *ngTemplateOutlet="line; context: { p: p }" /> }
             @empty { <p class="muted">Aucune tranche saisie pour ce service.</p> }
-            @if (r.status !== 'cancelled' && free(i) > 0) {
+            @if (r.status !== 'cancelled' && r.status !== 'completed' && free(i) > 0) {
               <div class="new">
                 <label>Montant (TND)<input #amount type="number" min="0.001" step="any" [value]="free(i) / 1000" /></label>
-                <label>Mode<select #method>@for (m of methods; track m) { <option>{{ m }}</option> }</select></label>
-                <label class="wide">Justificatif (facultatif)<input #file type="file" accept="image/jpeg,image/png,image/webp" /></label>
+                <label>Mode<select #method (change)="error = ''">@for (m of methods; track m) { <option>{{ m }}</option> }</select></label>
+                <label class="wide">{{ needsProof(method.value) ? 'Pièce jointe (obligatoire)' : 'Justificatif (facultatif)' }}<input #file type="file" accept="image/jpeg,image/png,image/webp" /></label>
                 <button class="btn btn-primary wide" (click)="add(i, amount.value, method.value, file)">Ajouter la tranche</button>
                 @if (error && errorAt === i) { <p class="error wide" role="alert">{{ error }}</p> }
               </div>
@@ -40,9 +40,9 @@ import { ConfirmService } from './confirm-dialog';
         </details>
       }
     } @empty { <p class="empty">Ajoutez des services et leurs tarifs, puis enregistrez le parcours.</p> }
-    @if (tranches(null).length) {
+    @if (orphans().length) {
       <h4>Paiements non rattachés à un service</h4>
-      @for (p of tranches(null); track p.id) { <ng-container *ngTemplateOutlet="line; context: { p: p }" /> }
+      @for (p of orphans(); track p.id) { <ng-container *ngTemplateOutlet="line; context: { p: p }" /> }
     }
 
     <ng-template #line let-p="p">
@@ -53,11 +53,11 @@ import { ConfirmService } from './confirm-dialog';
           <span class="badge" [class.ok]="p.status === 'paid'" [class.part]="p.status === 'pending'" [class.bad]="p.status === 'failed'">{{ statusLabel(p.status) }}</span>
         </div>
         <div class="row">
-          @if (p.status === 'pending') {
+          @if (p.status === 'pending' && r.status !== 'cancelled') {
             <button class="chip on" (click)="markPaid(p)">Marquer payé</button>
             <button class="chip" (click)="markFailed(p)">Marquer échoué</button>
           }
-          @if (p.status === 'failed') { <button class="chip" (click)="set(p.id, 'pending')">Relancer</button> }
+          @if (p.status === 'failed' && r.status !== 'cancelled') { <button class="chip" (click)="set(p.id, 'pending')">Relancer</button> }
           @if (p.status === 'paid') { <button class="chip danger" (click)="refund(p)">Rembourser</button> }
           @if (p.proofKey) { <button class="chip" (click)="svc.openProof(r.id, p.id)">Voir la pièce jointe</button> }
           <label class="chip">{{ p.proofKey ? 'Remplacer l’image' : 'Joindre une image' }}
@@ -105,6 +105,7 @@ export class PaymentsComponent {
   readonly methods: PaymentMethod[] = ['Espèces', 'Virement', 'Carte', 'Chèque'];
   readonly labels = { pending: 'En attente', paid: 'Payé', failed: 'Échoué', refunded: 'Remboursé' };
 
+  readonly needsProof = needsProof;
   error = '';
   errorAt = -1;
   rest() { return this.r.status === 'cancelled' ? 0 : Math.max(0, this.total() - this.sum('paid')); }
@@ -117,22 +118,31 @@ export class PaymentsComponent {
   tranches(stepId: string | null | undefined) {
     return stepId === undefined ? [] : this.r.payments.filter(p => (p.stepId ?? null) === stepId);
   }
+  /** Sans service, ou service retiré / devenu gratuit : la tranche reste dans l’historique. */
+  orphans() {
+    const shown = new Set(this.views().filter(v => v.step.amount).map(v => v.step.id));
+    return this.r.payments.filter(p => !p.stepId || !shown.has(p.stepId));
+  }
   free(i: number) {
     const v = this.views()[i];
     const pending = this.tranches(v.step.id).filter(p => p.status === 'pending').reduce((s, p) => s + p.amount, 0);
     return Math.max(0, v.step.amount - v.covered - pending);
   }
-  add(i: number, amount: string, method: string, input: HTMLInputElement) {
+  async add(i: number, amount: string, method: string, input: HTMLInputElement) {
     const millimes = Math.round(Number(amount) * 1000);
-    // la saisie et le justificatif sont conservés si le montant est refusé
+    const file = input.files?.[0];
+    // la saisie et le justificatif sont conservés si la tranche est refusée
+    this.errorAt = i;
     if (!(millimes > 0) || millimes > this.free(i)) {
-      this.errorAt = i;
       this.error = `Saisissez un montant entre 0,001 et ${this.free(i) / 1000} TND.`;
       return;
     }
+    if (needsProof(method) && !file) {
+      this.error = `Sélectionnez une pièce jointe : elle est obligatoire pour un paiement par ${method.toLowerCase()}.`;
+      return;
+    }
     this.error = '';
-    this.svc.addPayment(this.r.id, millimes, method as PaymentMethod, i, input.files?.[0]);
-    input.value = '';
+    if (await this.svc.addPayment(this.r.id, millimes, method as PaymentMethod, i, file)) input.value = '';
   }
   async attach(p: { id: number; proofKey?: unknown }, e: Event) {
     const input = e.target as HTMLInputElement;
@@ -142,7 +152,11 @@ export class PaymentsComponent {
     if (p.proofKey && !(await this.dialog.ask({ title: 'Remplacer l’image', message: `L’image actuelle sera remplacée par « ${file.name} ».`, confirmLabel: 'Remplacer', tone: 'danger' }))) return;
     this.svc.addProof(this.r.id, p.id, file);
   }
-  async markPaid(p: { id: number; amount: number }) {
+  async markPaid(p: { id: number; amount: number; method: PaymentMethod; proofKey: string | null }) {
+    if (needsProof(p.method) && !p.proofKey) {
+      await this.dialog.ask({ title: 'Pièce jointe obligatoire', message: `Joignez l’image du paiement par ${p.method.toLowerCase()} avant de le marquer payé.`, info: true });
+      return;
+    }
     if (await this.dialog.ask({ title: 'Marquer payé', message: `Confirmer la réception de ${p.amount / 1000} TND de ${this.r.name} ?`, confirmLabel: 'Marquer payé' })) this.set(p.id, 'paid');
   }
   async markFailed(p: { id: number; amount: number }) {

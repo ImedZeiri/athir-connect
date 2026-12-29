@@ -27,6 +27,10 @@ export function stepViews(r: Registration, steps: Step[] = r.steps ?? []) {
   });
 }
 
+export interface SettleLine { paymentId?: number; stepIndex?: number; amount?: number; method: PaymentMethod; file?: File; proofKey?: string; }
+export interface RefundLine { paymentId: number; amount: number; }
+export const needsProof = (method: string) => method === 'Chèque' || method === 'Virement';
+
 export interface BoardList { code: string | null; id: number; title: string; color: string; }
 
 export interface Registration {
@@ -56,10 +60,19 @@ export class EnrollmentsService {
 
   readonly lists = signal<BoardList[]>([]);
 
+  /** Demandes en cours : un double clic n’envoie pas deux fois la même. */
+  private readonly inFlight = new Map<string, Promise<boolean>>();
+
   private options() {
     return { headers: { Authorization: `Bearer ${this.auth.getToken()}` } };
   }
-  private fail = (e: HttpErrorResponse) => this.error.set(e.error?.message ?? 'Action impossible. Réessayez.');
+  private fail = (e: HttpErrorResponse) => {
+    const message = e.status === 0 ? 'Connexion au serveur impossible. Vérifiez votre réseau.'
+      : e.status === 401 ? 'Session expirée. Reconnectez-vous.'
+      : e.status >= 500 ? 'Erreur du serveur. Réessayez.'
+      : e.error?.message;
+    this.error.set((Array.isArray(message) ? message.join(' · ') : message) || 'Action impossible. Réessayez.');
+  };
 
   load(): void {
     this.error.set('');
@@ -87,7 +100,11 @@ export class EnrollmentsService {
   updateList({ id, title, color }: Omit<BoardList, 'code'>) { this.changeLists('patch', `/${id}`, { title, color }); }
   removeList(id: number) { this.changeLists('delete', `/${id}`); }
   orderLists(ids: number[]) { this.changeLists('put', '/order', { ids }); }
-  moveCard(id: number, listId: number | null) { this.send('patch', `${id}/list`, { listId }); }
+  moveCard(id: number, listId: number | null) { return this.send('patch', `${id}/list`, { listId }); }
+  settle(id: number, lines: SettleLine[]) { return this.send('post', `${id}/settle`, { lines }); }
+  createTicket(dto: { name: string; email: string; phone?: string; service: string; listId: number }) {
+    return this.http.post<Registration>(`${API}/tickets`, dto, this.options());
+  }
 
   loadTemplates(): void {
     this.http.get<Template[]>(`${API}/templates`, this.options())
@@ -104,23 +121,53 @@ export class EnrollmentsService {
   }
   setWorkflow(id: number, steps: Step[]) { this.send('put', `${id}/workflow`, { steps }); }
 
-  setStatus(id: number, status: RegistrationStatus, refund?: boolean) {
-    this.send('patch', `${id}/status`, refund !== undefined ? { status, refund } : { status });
+  setStatus(id: number, status: RegistrationStatus, refund?: boolean, refunds?: RefundLine[]) {
+    return this.send('patch', `${id}/status`, { status, refund, refunds });
   }
   setArchived(id: number, archived: boolean) { return this.http.patch<Registration>(`${API}/${id}/archive`, { archived }, this.options()); }
-  addNote(id: number, text: string) { this.send('post', `${id}/notes`, { text }); }
-  addPayment(id: number, amount: number, method: PaymentMethod, stepIndex: number, file?: File) {
+  addNote(id: number, text: string) { return this.send('post', `${id}/notes`, { text }); }
+  /** Envoie une pièce jointe ; null si l’envoi échoue (le message est affiché). */
+  private uploadProof(id: number, file: File): Promise<string | null> {
     this.error.set('');
-    this.http.post<Registration>(`${API}/${id}/payments`, { amount, method, stepIndex }, this.options()).subscribe({
-      next: r => {
-        this.replace(r);
-        if (file) this.addProof(id, Math.max(...r.payments.map(p => p.id)), file);
-      },
-      error: this.fail,
+    if (file.size > 4 * 1024 * 1024) { this.error.set('Image trop lourde : 4 Mo maximum.'); return Promise.resolve(null); }
+    const body = new FormData();
+    body.append('file', file);
+    return new Promise(resolve => {
+      this.http.post<{ proofKey: string }>(`${API}/${id}/proofs`, body, this.options()).subscribe({
+        next: res => resolve(res.proofKey),
+        error: (e: HttpErrorResponse) => { this.fail(e); resolve(null); },
+      });
     });
+  }
+  /** Envoie les pièces jointes d’un encaissement avant de toucher au dossier. */
+  async attachProofs(id: number, lines: SettleLine[]): Promise<SettleLine[] | null> {
+    const ready: SettleLine[] = [];
+    for (const { file, ...line } of lines) {
+      if (!file) { ready.push(line); continue; }
+      const proofKey = await this.uploadProof(id, file);
+      if (!proofKey) return null;
+      ready.push({ ...line, proofKey });
+    }
+    return ready;
+  }
+
+  private paying = false;
+  /** La pièce jointe part d’abord : le paiement n’est jamais créé sans elle. */
+  async addPayment(id: number, amount: number, method: PaymentMethod, stepIndex: number, file?: File): Promise<boolean> {
+    if (this.paying) return false;
+    this.paying = true;
+    try {
+      this.error.set('');
+      const proofKey = file ? await this.uploadProof(id, file) : undefined;
+      if (proofKey === null) return false;
+      return await this.send('post', `${id}/payments`, { amount, method, stepIndex, proofKey });
+    } finally {
+      this.paying = false;
+    }
   }
   addProof(id: number, paymentId: number, file: File) {
     this.error.set('');
+    if (file.size > 4 * 1024 * 1024) { this.error.set('Image trop lourde : 4 Mo maximum.'); return; }
     const body = new FormData();
     body.append('file', file);
     this.http.post<Registration>(`${API}/${id}/payments/${paymentId}/proof`, body, this.options())
@@ -140,11 +187,19 @@ export class EnrollmentsService {
     this.send('patch', `${id}/payments/${paymentId}/status`, { status });
   }
 
-  private send(method: 'post' | 'patch' | 'put', path: string, body: object): void {
+  /** Envoie tout de suite ; la promesse dit si le serveur a accepté, pour enchaîner les actions. */
+  private send(method: 'post' | 'patch' | 'put', path: string, body: object): Promise<boolean> {
+    const key = `${method} ${path} ${JSON.stringify(body)}`;
+    const same = this.inFlight.get(key);
+    if (same) return same;
     this.error.set('');
-    this.http.request<Registration>(method, `${API}/${path}`, { ...this.options(), body }).subscribe({
-      next: updated => this._list.update(l => l.map(r => (r.id === updated.id ? { ...updated, payments: updated.payments ?? [] } : r))),
-      error: this.fail,
-    });
+    const request = new Promise<boolean>(resolve => {
+      this.http.request<Registration>(method, `${API}/${path}`, { ...this.options(), body }).subscribe({
+        next: updated => { this.replace(updated); resolve(true); },
+        error: (e: HttpErrorResponse) => { this.fail(e); resolve(false); },
+      });
+    }).finally(() => this.inFlight.delete(key));
+    this.inFlight.set(key, request);
+    return request;
   }
 }

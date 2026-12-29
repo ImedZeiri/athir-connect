@@ -112,10 +112,10 @@ export class WorkflowComponent implements OnChanges {
     // le curseur va directement dans le nom de la nouvelle étape
     setTimeout(() => this.host.nativeElement.querySelector<HTMLInputElement>('li:last-child .name')?.focus());
   }
-  /** Paiements saisis (quel que soit leur état) sur l'une de ces étapes. */
+  /** Paiements actifs (payés ou en attente) sur l'une de ces étapes. */
   private linked(steps: Step[]) {
     const ids = new Set(steps.map(s => (s as { id?: string }).id).filter(Boolean));
-    return this.r.payments.filter(p => !!p.stepId && ids.has(p.stepId)).length;
+    return this.r.payments.filter(p => (p.status === 'paid' || p.status === 'pending') && !!p.stepId && ids.has(p.stepId)).length;
   }
   /** Un modèle ou une copie ne reprend ni identifiant, ni échéance, ni avancement. */
   private blank(steps: Step[]): Step[] {
@@ -129,11 +129,13 @@ export class WorkflowComponent implements OnChanges {
   }
   async remove(i: number, covered: number) {
     const step = this.draft[i];
-    const linked = this.linked([step]);
+    if (this.linked([step])) {
+      await this.dialog.ask({ title: 'Étape non supprimable', message: 'Des paiements sont rattachés à cette étape. Remboursez-les ou marquez-les comme échoués d’abord.', info: true });
+      return;
+    }
     const ok = await this.dialog.ask({
       title: 'Retirer l’étape',
-      message: (covered > 0 ? `Attention : ${covered / 1000} TND sont déjà payés sur cette étape. ` : '')
-        + (linked ? `${linked} paiement(s) lui sont rattachés. ` : '')
+      message: (covered > 0 ? `Attention : ${covered / 1000} TND couvrent cette étape. ` : '')
         + `L’étape « ${step.label.trim() || 'sans nom'} » sera retirée du parcours.`,
       confirmLabel: 'Retirer',
       tone: 'danger',
@@ -168,8 +170,11 @@ export class WorkflowComponent implements OnChanges {
   async paste() {
     const c = clip();
     if (!c) return;
-    if (this.draft.length && !(await this.dialog.ask({ title: 'Remplacer le parcours', message: `Les étapes actuelles seront remplacées par celles de ${c.name}.`
-      + (this.linked(this.draft) ? ` Attention : ${this.linked(this.draft)} paiement(s) ne seront plus rattachés à une étape.` : ''), confirmLabel: 'Remplacer', tone: 'danger' }))) return;
+    if (this.linked(this.draft)) {
+      await this.dialog.ask({ title: 'Remplacement impossible', message: 'Des paiements sont rattachés aux étapes actuelles.', info: true });
+      return;
+    }
+    if (this.draft.length && !(await this.dialog.ask({ title: 'Remplacer le parcours', message: `Les étapes actuelles seront remplacées par celles de ${c.name}.`, confirmLabel: 'Remplacer', tone: 'danger' }))) return;
     this.draft = this.blank(c.steps);
   }
   views() { return stepViews(this.r, this.draft); }

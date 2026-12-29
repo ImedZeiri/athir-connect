@@ -1,6 +1,6 @@
 import { Component, ElementRef, HostListener, OnDestroy, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
 import { DatePipe, DecimalPipe, NgTemplateOutlet } from '@angular/common';
-import { EnrollmentsService, Registration, RegistrationStatus, stepViews } from '../../../core/services/enrollments.service';
+import { EnrollmentsService, Registration, RegistrationStatus, stepViews, SettleLine, RefundLine } from '../../../core/services/enrollments.service';
 import { MeetIconComponent, isTypingTarget } from '../shared/meetings-shared';
 import { ENR_STYLES } from './enrollments.styles';
 import { ConfirmDialogComponent, ConfirmService } from './confirm-dialog';
@@ -8,6 +8,8 @@ import { PaymentsComponent } from './payments.component';
 import { WorkflowComponent } from './workflow.component';
 import { StudentAccountComponent } from './student-account.component';
 import { NewTicketComponent } from './new-ticket.component';
+import { SettleDialogComponent } from './settle-dialog.component';
+import { RefundDialogComponent } from './refund-dialog.component';
 import { AccountsService } from '../../../core/services/accounts.service';
 
 const LABEL: Record<RegistrationStatus, string> = {
@@ -20,7 +22,7 @@ type Tab = 'info' | 'path' | 'payments' | 'follow';
 @Component({
   selector: 'app-enrollments',
   standalone: true,
-  imports: [DatePipe, DecimalPipe, NgTemplateOutlet, MeetIconComponent, WorkflowComponent, PaymentsComponent, StudentAccountComponent, NewTicketComponent, ConfirmDialogComponent],
+  imports: [DatePipe, DecimalPipe, NgTemplateOutlet, MeetIconComponent, WorkflowComponent, PaymentsComponent, StudentAccountComponent, NewTicketComponent, SettleDialogComponent, RefundDialogComponent, ConfirmDialogComponent],
   template: `
     <main class="page-wrap">
       <header class="page-header">
@@ -101,7 +103,7 @@ type Tab = 'info' | 'path' | 'payments' | 'follow';
                   <ng-container *ngTemplateOutlet="card; context: { $implicit: r }" />
                 } @empty { <p class="empty">Glissez un dossier ici</p> }
               </div>
-              <app-new-ticket [listId]="col.id" [services]="services()" />
+              @if (col.code !== 'partial' && col.code !== 'paid') { <app-new-ticket [listId]="col.id" [services]="services()" /> }
             </section>
           }
           <section class="col cancelled" [class.over]="over() === -1" (dragover)="$event.preventDefault(); over.set(-1)" (drop)="dropCancelled($event)">
@@ -221,7 +223,7 @@ type Tab = 'info' | 'path' | 'payments' | 'follow';
               </div>
               <div class="pane" [hidden]="tab() !== 'follow'">
                 <div class="row">
-                  @for (q of quickNotes; track q) { <button class="chip" (click)="svc.addNote(r.id, q); notify('Note ajoutée.')">{{ q }}</button> }
+                  @for (q of quickNotes; track q) { <button class="chip" (click)="quickNote(r.id, q)">{{ q }}</button> }
                 </div>
                 <div class="row">
                   <input #note class="grow" placeholder="Compte rendu de l’échange" aria-label="Note" (keydown.enter)="addNote(r.id, note)" />
@@ -245,6 +247,8 @@ type Tab = 'info' | 'path' | 'payments' | 'follow';
         </section>
         </div>
       }
+      @if (settling(); as s) { <app-settle-dialog [r]="s.r" [target]="s.target" (done)="s.resolve($event)" /> }
+      @if (refunding(); as f) { <app-refund-dialog [r]="f.r" (done)="f.resolve($event)" /> }
       @if (dialog.pending()) { <app-confirm-dialog /> }
       @if (toast()) { <div class="toast" role="status">{{ toast() }}</div> }
     </main>
@@ -449,6 +453,8 @@ export class EnrollmentsComponent implements OnInit, OnDestroy {
   readonly showArchived = signal(false);
   readonly archivedCount = computed(() => this.svc.registrations().filter(r => r.archived).length);
   readonly openId = signal<number | null>(null);
+  readonly settling = signal<{ r: Registration; target: string; resolve: (lines: SettleLine[] | null) => void } | null>(null);
+  readonly refunding = signal<{ r: Registration; resolve: (lines: RefundLine[] | null) => void } | null>(null);
   private toastTimer?: ReturnType<typeof setTimeout>;
 
   @ViewChild('search') private searchInput?: ElementRef<HTMLInputElement>;
@@ -499,7 +505,7 @@ export class EnrollmentsComponent implements OnInit, OnDestroy {
   private readonly none: Registration[] = [];
 
   ngOnInit(): void { this.svc.load(); }
-  ngOnDestroy(): void { clearTimeout(this.toastTimer); this.dialog.clear(); }
+  ngOnDestroy(): void { clearTimeout(this.toastTimer); this.settling()?.resolve(null); this.refunding()?.resolve(null); this.dialog.clear(); }
 
   @HostListener('document:dragend')
   onDragEnd(): void { this.over.set(null); this.dragging.set(null); }
@@ -507,6 +513,8 @@ export class EnrollmentsComponent implements OnInit, OnDestroy {
   @HostListener('document:keydown', ['$event'])
   onKey(e: KeyboardEvent): void {
     if (this.dialog.pending()) return;
+    if (this.refunding()) { if (e.key === 'Escape') this.refunding()!.resolve(null); return; }
+    if (this.settling()) { if (e.key === 'Escape') this.settling()!.resolve(null); return; }
     if (e.key === 'Escape' && this.openId() !== null) void this.close();
     else if (e.key === 'Escape') this.expandedId.set(null);
     else if (e.key === '/' && this.openId() === null && !isTypingTarget(e.target)) {
@@ -575,7 +583,10 @@ export class EnrollmentsComponent implements OnInit, OnDestroy {
   }
   tabTitle() { return this.tabs.find(t => t.id === this.tab())!.label; }
   isArchived(r: Registration) { return !!r.archived; }
-  canArchive(r: Registration) { return r.status === 'cancelled' || (r.listId ?? this.newId()) === this.newId(); }
+  canArchive(r: Registration) {
+    return r.status === 'cancelled' || ((r.listId ?? this.newId()) === this.newId()
+      && !r.payments.some(p => p.status === 'paid' || p.status === 'pending'));
+  }
   async toggleArchive(r: Registration) {
     const archived = !r.archived;
     if (!(await this.dialog.ask({
@@ -611,28 +622,62 @@ export class EnrollmentsComponent implements OnInit, OnDestroy {
   }
   /** Sortir un dossier de « Annulés » le rouvre avant de le déplacer. */
   private async place(r: Registration, listId: number): Promise<boolean> {
+    const list = this.columns().find(l => l.id === listId);
+    if (!list) return false;
     const reopening = r.status === 'cancelled';
     const moving = (r.listId ?? this.newId()) !== listId;
+    if (!reopening && !moving) return true;
+
+    // on vérifie avant de rouvrir : un refus ne doit rien changer au dossier
+    const paid = this.paid(r), price = r.price ?? 0;
+    const committed = paid + r.payments.filter(p => p.status === 'pending').reduce((s, p) => s + p.amount, 0);
+    const money = list.code === 'paid' || list.code === 'partial';
+    const needsMoney = money && (list.code === 'paid' ? !price || paid < price : paid === 0);
+    if (list.code === 'new' && committed) return this.refuse('Ce dossier a des paiements : il ne peut pas revenir dans les nouvelles demandes.');
+    if (list.code === 'processing' && paid) return this.refuse('Ce dossier a déjà des paiements encaissés.');
+    if (list.code === 'partial' && price && paid >= price) return this.refuse('Ce dossier est entièrement payé.');
+    if (money && !price) {
+      await this.dialog.ask({ title: 'Parcours manquant', message: 'Ajoutez d’abord les services et leurs montants, puis enregistrez le parcours.', info: true });
+      if (!reopening) this.open(r.id, 'path');
+      return false;
+    }
+    if (needsMoney && r.status === 'completed') return this.refuse('Ce dossier est terminé.');
+
     const enrolling = moving && this.isEnrolledList(listId);
-    if (reopening || enrolling) {
-      const title = this.columns().find(l => l.id === listId)?.title;
+    let lines: SettleLine[] | null = null;
+    if (needsMoney) {
+      lines = await this.askPayments(r, list.title);
+      if (!lines) return false;
+      lines = await this.svc.attachProofs(r.id, lines);
+      if (!lines) return false;
+    } else if (reopening || enrolling) {
       const ok = await this.dialog.ask({
         title: enrolling ? 'Inscrire l’élève' : 'Rouvrir l’inscription',
         message: (reopening ? `L’inscription annulée de ${r.name} sera rouverte. ` : '')
-          + `Le dossier sera placé dans « ${title} ».`
+          + `Le dossier sera placé dans « ${list.title} ».`
           + (enrolling ? ' Un compte élève sera créé s’il n’existe pas.' : ''),
         confirmLabel: enrolling ? 'Inscrire' : 'Rouvrir',
       });
       if (!ok) return false;
     }
-    if (reopening) this.svc.setStatus(r.id, 'pre_registered');
-    if (moving) this.svc.moveCard(r.id, listId);
-    if (enrolling) this.createStudent(r);
-    return true;
+    // les requêtes s’enchaînent : la suivante ne part que si la précédente a réussi
+    if (reopening && !(await this.svc.setStatus(r.id, 'pre_registered'))) return false;
+    // après un encaissement, le serveur range lui-même la carte (« Payé partiel » ou « Payé »)
+    const done = lines ? await this.svc.settle(r.id, lines) : await this.svc.moveCard(r.id, listId);
+    if (done && enrolling) this.createStudent(r);
+    return done;
+  }
+  private refuse(message: string): false {
+    void this.dialog.ask({ title: 'Déplacement impossible', message, info: true });
+    return false;
+  }
+  private askPayments(r: Registration, target: string): Promise<SettleLine[] | null> {
+    return new Promise(resolve => this.settling.set({ r, target, resolve: lines => { this.settling.set(null); resolve(lines); } }));
   }
   async reopen(r: Registration) {
-    const ok = await this.dialog.ask({ title: 'Rouvrir l’inscription', message: `L’inscription de ${r.name} repassera en « ${r.price ? LABEL.awaiting_payment : LABEL.pre_registered} ».`, confirmLabel: 'Rouvrir' });
-    if (ok === true) this.svc.setStatus(r.id, 'pre_registered');
+    const label = this.paid(r) > 0 ? LABEL.enrolled : r.price ? LABEL.awaiting_payment : LABEL.pre_registered;
+    const ok = await this.dialog.ask({ title: 'Rouvrir l’inscription', message: `L’inscription de ${r.name} repassera en « ${label} ».`, confirmLabel: 'Rouvrir' });
+    if (ok === true) void this.svc.setStatus(r.id, 'pre_registered');
   }
   /** La liste « Inscrit » (pas « Pré-inscrit »). */
   private isEnrolledList(listId: number | null | undefined) {
@@ -663,34 +708,56 @@ export class EnrollmentsComponent implements OnInit, OnDestroy {
     if (r && r.status !== 'cancelled') void this.cancel(r);
   }
 
-  addNote(id: number, input: HTMLInputElement) {
-    if (!input.value.trim()) return;
-    this.svc.addNote(id, input.value.trim());
-    input.value = '';
-    this.notify('Note ajoutée.');
+  async addNote(id: number, input: HTMLInputElement) {
+    const text = input.value.trim();
+    // le texte reste dans le champ si l’enregistrement échoue
+    if (text && await this.quickNote(id, text)) input.value = '';
+  }
+  async quickNote(id: number, text: string) {
+    const ok = await this.svc.addNote(id, text);
+    if (ok) this.notify('Note ajoutée.');
+    return ok;
   }
   async cancel(r: Registration): Promise<boolean> {
-    const hasPaid = r.payments.some(p => p.status === 'paid');
-    const paidTotal = r.payments.filter(p => p.status === 'paid').reduce((s, p) => s + p.amount, 0);
-    const choice = await this.dialog.ask({
+    if (r.status === 'completed') return this.refuseCancel();
+    const paidTotal = this.paid(r);
+    const rest = this.rest(r);
+    // sans argent encaissé, il n’y a rien à rembourser : simple confirmation
+    const choice = await this.dialog.ask(paidTotal ? {
       title: 'Annuler l’inscription',
-      message: hasPaid
-        ? `${r.name} a versé ${paidTotal / 1000} TND pour « ${r.service} ». Comment souhaitez-vous traiter ces paiements ?`
-        : `Choisissez comment annuler l’inscription de ${r.name} à « ${r.service} ».`,
+      message: `${r.name} a versé ${paidTotal / 1000} TND pour « ${r.service} ». Comment souhaitez-vous traiter ces paiements ?`,
       confirmLabel: 'Annuler avec remboursement',
-      confirmDesc: hasPaid ? `Les ${paidTotal / 1000} TND encaissés seront marqués comme remboursés.` : 'Les paiements seront marqués comme remboursés.',
+      confirmDesc: 'Vous précisez ensuite les montants à rembourser.',
       cancelLabel: 'Annuler sans remboursement',
-      cancelDesc: 'L’inscription est annulée, aucun remboursement enregistré.',
+      cancelDesc: `Les ${paidTotal / 1000} TND restent dans l’encaissé.` + (rest ? ` Le reste (${rest / 1000} TND) n’est plus dû.` : ''),
+      tone: 'danger',
+    } : {
+      title: 'Annuler l’inscription',
+      message: `L’inscription de ${r.name} à « ${r.service} » sera annulée. Les tranches en attente seront marquées comme échouées.`,
+      confirmLabel: 'Annuler l’inscription',
       tone: 'danger',
     });
-    if (choice === null) return false;
-    this.svc.setStatus(r.id, 'cancelled', choice === true);
-    return true;
+    if (choice === null || (!paidTotal && !choice)) return false;
+    const refund = paidTotal > 0 && choice;
+    let refunds: RefundLine[] | undefined;
+    if (refund) {
+      const lines = await this.askRefunds(r);
+      if (!lines) return false;
+      refunds = lines;
+    }
+    return this.svc.setStatus(r.id, 'cancelled', refund, refunds);
+  }
+  private askRefunds(r: Registration): Promise<RefundLine[] | null> {
+    return new Promise(resolve => this.refunding.set({ r, resolve: lines => { this.refunding.set(null); resolve(lines); } }));
+  }
+  private refuseCancel(): false {
+    void this.dialog.ask({ title: 'Annulation impossible', message: 'Un dossier terminé ne peut pas être annulé.', info: true });
+    return false;
   }
 
   whatsapp(r: Registration, reminder = false): string {
     const raw = (r.phone ?? '').replace(/[\s.-]/g, '').replace(/^00/, '+');
-    const phone = raw.startsWith('+') ? raw.slice(1) : '216' + raw;
+    const phone = raw.startsWith('+') ? raw.slice(1) : /^216\d{8}$/.test(raw) ? raw : '216' + raw;
     const text = reminder ? `Bonjour ${r.name}, il reste ${this.rest(r) / 1000} TND à régler pour ${r.service}. Merci.` : `Bonjour ${r.name},`;
     return `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
   }
