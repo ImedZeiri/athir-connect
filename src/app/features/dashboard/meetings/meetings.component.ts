@@ -21,6 +21,8 @@ import { MeetingAttachmentsService } from '../../../core/services/meeting-attach
 import { MeetingAttachmentsComponent } from '../shared/meeting-attachments.component';
 import { MeetingRoomComponent } from '../shared/meeting-room.component';
 import {
+  inviteLinkOf,
+  inviteTextOf,
   isTypingTarget,
   MEETING_THEME,
   MeetIconComponent,
@@ -126,6 +128,13 @@ function loadFavorites(): string[] {
               </p>
             }
 
+            @if (loadError()) {
+              <p class="results" role="alert">
+                Impossible d’actualiser les réunions.
+                <button type="button" (click)="refresh()">Réessayer</button>
+              </p>
+            }
+
             @for (group of groups(); track group.id) {
               <div class="group">
                 @if (group.label) {
@@ -173,10 +182,15 @@ function loadFavorites(): string[] {
                           [attr.aria-pressed]="favorites().includes(m.id)" [attr.aria-label]="'Favori : ' + m.title" title="Favori" (click)="toggleFavorite(m.id)">
                           <app-meet-icon name="star" />
                         </button>
-                        @if (isStaff() && m.status !== 'ended') {
+                        @if ((isStaff() || m.isHost) && m.status !== 'ended') {
                           <button type="button" class="icon" (click)="copyAccess(m)" [attr.aria-label]="'Copier l’invitation : ' + m.title"
                             [title]="copiedId() === m.id ? 'Invitation copiée' : 'Copier l’invitation'">
                             <app-meet-icon name="copy" />
+                          </button>
+                        }
+                        @if ((isStaff() || m.isHost) && m.status === 'upcoming' && !m.classId) {
+                          <button type="button" class="btn btn-primary" [disabled]="busyId() === m.id" (click)="start(m)">
+                            {{ busyId() === m.id ? 'Démarrage…' : 'Démarrer' }}
                           </button>
                         }
                         @if ((isStaff() || m.isHost) && m.status === 'live') {
@@ -195,12 +209,16 @@ function loadFavorites(): string[] {
                 </div>
               </div>
             } @empty {
+              @if (loading()) {
+                <p class="results" role="status">Chargement des réunions…</p>
+              } @else if (!loadError()) {
               <div class="empty-state">
                 <span class="empty-icon"><app-meet-icon name="search" /></span>
                 <h3>Aucune réunion trouvée</h3>
                 <p>Essayez un autre mot-clé ou réinitialisez les filtres.</p>
                 <button type="button" class="btn btn-soft" (click)="resetFilters()">Réinitialiser les filtres</button>
               </div>
+              }
             }
           </section>
 
@@ -263,12 +281,25 @@ function loadFavorites(): string[] {
                 <div><dt>↻ Récurrence</dt><dd>{{ cycleLabel(d.recurrenceCycle!) }}</dd></div>
               }
             </dl>
+            @if ((isStaff() || d.isHost) && d.status !== 'ended') {
+              <span class="kicker">Accès à la réunion</span>
+              @for (row of accessRows(d); track row.label) {
+                <div class="access-row">
+                  <div><small>{{ row.label }}</small><span>{{ row.value || row.empty }}</span></div>
+                  @if (row.value) {
+                    <button type="button" class="icon" (click)="copy(row.value, row.done)" [attr.aria-label]="'Copier : ' + row.label" [title]="'Copier : ' + row.label">
+                      <app-meet-icon name="copy" />
+                    </button>
+                  }
+                </div>
+              }
+            }
             <div class="drawer-actions">
               @if (d.status === 'live') {
                 <button type="button" class="btn btn-primary" (click)="openRoom(d)"><app-meet-icon name="camera" /> Rejoindre</button>
               }
-              @if (isStaff() && d.status !== 'ended') {
-                <button type="button" class="btn btn-outline" (click)="copyAccess(d)"><app-meet-icon name="copy" /> Copier l’invitation</button>
+              @if ((isStaff() || d.isHost) && d.status !== 'ended') {
+                <button type="button" class="btn btn-outline" (click)="copyAccess(d)"><app-meet-icon name="copy" /> Tout copier</button>
               }
             </div>
           </section>
@@ -379,6 +410,9 @@ function loadFavorites(): string[] {
       .drawer dt app-meet-icon { width: 12px; height: 12px; }
       .drawer dd { margin: 0; font-weight: 650; text-align: right; }
       .drawer-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+      .access-row { display: flex; align-items: center; gap: 8px; padding: 6px 9px; border: 1px solid var(--border); border-radius: 8px; }
+      .access-row div { display: flex; min-width: 0; flex: 1; flex-direction: column; font-size: .72rem; overflow-wrap: anywhere; user-select: text; }
+      .access-row small { color: var(--muted); font-size: .6rem; }
       .drawer app-meeting-attachments { flex: 0 0 auto; min-height: 260px; border-top: 1px solid var(--border-subtle); }
       @keyframes drawer-in { from { transform: translateX(24px); opacity: 0; } }
       .meetings-list.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); }
@@ -457,6 +491,9 @@ export class MeetingsComponent implements OnInit, OnDestroy {
   readonly detailsMeeting = computed(() => this.meetings().find((m) => m.id === this.expandedMeetingId()) ?? null);
   readonly pendingEnd = signal<Meeting | null>(null);
   readonly toast = signal('');
+  readonly loading = signal(true);
+  readonly loadError = signal(false);
+  readonly busyId = signal<string | null>(null);
   readonly favorites = signal<string[]>(loadFavorites());
   readonly favoritesOnly = signal(false);
   readonly view = signal<ViewMode>(readStorage(VIEW_KEY) === 'grid' ? 'grid' : 'list');
@@ -542,6 +579,14 @@ export class MeetingsComponent implements OnInit, OnDestroy {
         this.service.joinedMeeting.set(null);
       }
     }, { allowSignalWrites: true });
+
+    effect(() => {
+      const createdId = this.service.lastCreatedId();
+      if (!createdId) return;
+      this.service.lastCreatedId.set(null);
+      // pas d'ouverture automatique : le panneau recouvrirait la fenêtre de création
+      this.service.loadAll().catch(() => {});
+    }, { allowSignalWrites: true });
   }
 
   @ViewChild('search') private searchInput?: ElementRef<HTMLInputElement>;
@@ -576,10 +621,14 @@ export class MeetingsComponent implements OnInit, OnDestroy {
     return name.split(/\s+/).map((part) => part.charAt(0)).join('').slice(0, 2).toUpperCase();
   }
 
-  async copyId(id: string): Promise<void> {
+  copyId(id: string): Promise<void> {
+    return this.copy(id, 'Identifiant copié.');
+  }
+
+  async copy(value: string, message: string): Promise<void> {
     try {
-      await navigator.clipboard.writeText(id);
-      this.notify('Identifiant copié.');
+      await navigator.clipboard.writeText(value);
+      this.notify(message);
     } catch {
       this.notify('Copie impossible dans ce navigateur.');
     }
@@ -591,8 +640,27 @@ export class MeetingsComponent implements OnInit, OnDestroy {
     this.refreshTimer = setInterval(() => this.refresh(), 10_000);
   }
 
-  private refresh(): void {
-    this.service.loadAll().then(() => this.closeEndedRoom()).catch(() => {});
+  /** Le staff n'a pas la fenêtre « Rejoindre » : le lien d'invitation ouvre les détails. */
+  private inviteCode =
+    typeof window === 'undefined' ? undefined : new URLSearchParams(window.location.search).get('join')?.toUpperCase();
+
+  private openInvited(): void {
+    if (!this.inviteCode || !this.isStaff()) return;
+    const meeting = this.meetings().find((m) => m.meetingId === this.inviteCode);
+    if (!meeting) return;
+    this.inviteCode = undefined;
+    this.showDetails(meeting.id);
+  }
+
+  refresh(): void {
+    this.service.loadAll()
+      .then(() => {
+        this.loadError.set(false);
+        this.closeEndedRoom();
+        this.openInvited();
+      })
+      .catch(() => this.loadError.set(true))
+      .finally(() => this.loading.set(false));
     this.service.loadNextClass().catch(() => {});
   }
 
@@ -684,12 +752,26 @@ export class MeetingsComponent implements OnInit, OnDestroy {
     return labels[cycle];
   }
 
+  start(m: Meeting): void {
+    if (this.busyId()) return;
+    this.busyId.set(m.id);
+    this.service
+      .start(m.id)
+      .then(() => this.service.loadAll())
+      .then(() => this.notify('Réunion démarrée.'))
+      .catch(() => this.notify('Impossible de démarrer la réunion.'))
+      .finally(() => this.busyId.set(null));
+  }
+
   end(m: Meeting): void {
     this.pendingEnd.set(null);
+    if (this.busyId()) return;
+    this.busyId.set(m.id);
     this.service
       .end(m.id)
       .then(() => this.notify('Réunion terminée.'))
-      .catch(() => this.notify('Impossible de terminer la réunion.'));
+      .catch(() => this.notify('Impossible de terminer la réunion.'))
+      .finally(() => this.busyId.set(null));
   }
 
   endFromRoom(m: Meeting): void {
@@ -697,10 +779,18 @@ export class MeetingsComponent implements OnInit, OnDestroy {
     this.end(m);
   }
 
+  accessRows(m: Meeting) {
+    return [
+      { label: 'Identifiant', value: m.meetingId ?? '', done: 'Identifiant copié.', empty: '—' },
+      { label: 'Mot de passe', value: m.password ?? '', done: 'Mot de passe copié.',
+        empty: m.classId ? 'Aucun : accès avec le compte de classe.' : 'Indisponible (ancienne réunion).' },
+      { label: 'Lien d’invitation', value: inviteLinkOf(m.meetingId, m.password), done: 'Lien copié.', empty: '—' },
+    ];
+  }
+
   async copyAccess(m: Meeting): Promise<void> {
-    const text = `${m.title}\nIdentifiant : ${m.meetingId ?? '—'}${m.password ? `\nMot de passe : ${m.password}` : ''}`;
     try {
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(inviteTextOf(m));
       this.copiedId.set(m.id);
       clearTimeout(this.copyTimer);
       this.copyTimer = setTimeout(() => this.copiedId.set(null), 1800);

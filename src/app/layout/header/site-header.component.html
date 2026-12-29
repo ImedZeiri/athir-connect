@@ -406,83 +406,12 @@
                   } @else {
                     <div #createdMeetingSummary class="join-form created-box" role="status" tabindex="-1">
                       <p class="created-msg">{{ createdMeeting.startNow ? t('app.create.createdLive') : t('app.create.created') }}</p>
-                      <section class="meeting-summary" [attr.aria-label]="t('app.create.summary')">
-                        <p class="summary-title">{{ createdMeeting.title }}</p>
-                        <dl>
-                          <div>
-                            <dt>{{ t('app.create.host') }}</dt>
-                            <dd>{{ createdMeeting.host }}</dd>
-                          </div>
-                          <div>
-                            <dt>{{ t('app.create.when') }}</dt>
-                            <dd>{{ createdMeeting.startNow ? t('app.create.startNow') : createdWhen }}</dd>
-                          </div>
-                          @if (createdMeeting.durationMinutes) {
-                            <div>
-                              <dt>{{ t('app.create.duration') }}</dt>
-                              <dd>{{ formatMinutes(createdMeeting.durationMinutes) }}</dd>
-                            </div>
-                          }
-                          @if (createdMeeting.description) {
-                            <div>
-                              <dt>{{ t('app.create.description') }}</dt>
-                              <dd>{{ createdMeeting.description }}</dd>
-                            </div>
-                          }
-                          @if (createdMeeting.participantGroups.length) {
-                            <div>
-                              <dt>{{ t('app.create.groups') }}</dt>
-                              <dd>{{ createdMeeting.participantGroups.join(', ') }}</dd>
-                            </div>
-                          }
-                          @if (createdMeeting.recordingEnabled) {
-                            <div>
-                              <dt>{{ t('app.create.settings') }}</dt>
-                              <dd>{{ t('app.create.recording') }}</dd>
-                            </div>
-                          }
-                          @if (createdMeeting.waitingRoomEnabled) {
-                            <div>
-                              <dt>{{ t('app.create.waitingRoom') }}</dt>
-                              <dd>{{ t('app.create.enabled') }}</dd>
-                            </div>
-                          }
-                          @if (createdMeeting.isRecurring && createdMeeting.recurrenceCycle) {
-                            <div>
-                              <dt>{{ t('app.create.recurrence') }}</dt>
-                              <dd>{{ t('app.create.cycle.' + createdMeeting.recurrenceCycle) }}</dd>
-                            </div>
-                          }
-                        </dl>
-                      </section>
-
+                      <p class="summary-title">{{ createdMeeting.title }}</p>
                       <div class="cred-row">
-                        <span class="cred-label">{{ t('app.join.id') }}</span>
-                        <code class="cred-value">{{ createdMeeting.meetingId }}</code>
-                        <button
-                          type="button" class="dropdown-item cred-copy"
-                          (click)="copyValue(createdMeeting.meetingId, 'id')"
-                        >
-                          {{ copiedField === 'id' ? t('app.create.copied') : t('app.create.copy') }}
-                        </button>
+                        <code class="cred-value" style="overflow-wrap: anywhere">{{ inviteLink }}</code>
                       </div>
-
-                      <div class="cred-row">
-                        <span class="cred-label">{{ t('app.join.password') }}</span>
-                        <code class="cred-value">{{ createdMeeting.password }}</code>
-                        <button
-                          type="button" class="dropdown-item cred-copy"
-                          (click)="copyValue(createdMeeting.password, 'password')"
-                        >
-                          {{ copiedField === 'password' ? t('app.create.copied') : t('app.create.copy') }}
-                        </button>
-                      </div>
-
                       <button type="button" class="dropdown-item invite-copy" (click)="copyInvitation()">
-                        <svg viewBox="0 0 20 20" aria-hidden="true">
-                          <path d="M7 7V5.5A1.5 1.5 0 0 1 8.5 4h6A1.5 1.5 0 0 1 16 5.5v6a1.5 1.5 0 0 1-1.5 1.5H13M5.5 7h6A1.5 1.5 0 0 1 13 8.5v6a1.5 1.5 0 0 1-1.5 1.5h-6A1.5 1.5 0 0 1 4 14.5v-6A1.5 1.5 0 0 1 5.5 7Z"></path>
-                        </svg>
-                        {{ copiedField === 'invite' ? t('app.create.inviteCopied') : t('app.create.copyInvite') }}
+                        {{ copiedField === 'invite' ? t('app.create.copied') : t('app.create.copy') }}
                       </button>
                       @if (copyError) {
                         <p class="join-form-error" role="alert">{{ copyError }}</p>

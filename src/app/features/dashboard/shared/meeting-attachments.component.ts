@@ -379,7 +379,7 @@ export class MeetingAttachmentsComponent implements OnDestroy {
   }
 
   async download(file: MeetingAttachment): Promise<void> {
-    const url = await this.service.blob(file.id);
+    const url = await this.service.blob(file.id).catch(() => null);
     if (!url) {
       this.notify('Fichier introuvable.');
       return;
@@ -390,8 +390,12 @@ export class MeetingAttachmentsComponent implements OnDestroy {
   async confirmDelete(file: MeetingAttachment): Promise<void> {
     this.pendingDelete.set(null);
     if (this.viewer()?.file.id === file.id) this.closeViewer();
-    await this.service.remove(file.id);
-    this.notify('Pièce jointe supprimée.');
+    try {
+      await this.service.remove(file.id);
+      this.notify('Pièce jointe supprimée.');
+    } catch {
+      this.notify('Suppression impossible. Réessayez.');
+    }
   }
 
   private notify(message: string): void {

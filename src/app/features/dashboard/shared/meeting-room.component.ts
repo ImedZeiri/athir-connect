@@ -19,6 +19,8 @@ import { Meeting } from '../../../core/services/meetings.service';
 import {
   downloadFile,
   IconName,
+  inviteLinkOf,
+  inviteTextOf,
   isTypingTarget,
   MEETING_THEME,
   MeetIconComponent,
@@ -31,7 +33,6 @@ import { MeetingAttachmentsComponent } from './meeting-attachments.component';
 import { WhiteboardComponent } from './whiteboard.component';
 import {
   canModerateTarget,
-  isModerator,
   ModerationAction,
   ModerationCommand,
 } from './meeting-permissions';
@@ -124,8 +125,9 @@ const DEMO_GUESTS: never[] = [];
           <button
             type="button"
             class="head-btn"
-            (click)="copyInvite()"
-            title="Copier l’identifiant et le mot de passe"
+            (click)="showInvite.set(true)"
+            aria-haspopup="dialog"
+            title="Inviter des participants"
           >
             <app-meet-icon name="copy" /><span class="label">Inviter</span>
           </button>
@@ -955,6 +957,31 @@ const DEMO_GUESTS: never[] = [];
                   Télécharger
                 </button>
               }
+            </div>
+          </section>
+        </div>
+      }
+      @if (showInvite()) {
+        <div class="backdrop" (click)="showInvite.set(false)">
+          <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="invite-title" (click)="$event.stopPropagation()">
+            <span class="kicker">Invitation</span>
+            <h2 id="invite-title">Inviter des participants</h2>
+            @for (row of inviteRows(); track row.label) {
+              <div style="display:flex;align-items:center;gap:8px;margin-top:8px">
+                <div style="flex:1;min-width:0">
+                  <span class="kicker">{{ row.label }}</span>
+                  <p style="overflow-wrap:anywhere;user-select:all">{{ row.value || row.empty }}</p>
+                </div>
+                @if (row.value) {
+                  <button type="button" class="btn btn-soft" (click)="copyText(row.value, row.done)" [attr.aria-label]="'Copier : ' + row.label">
+                    <app-meet-icon name="copy" />
+                  </button>
+                }
+              </div>
+            }
+            <div class="dialog-actions">
+              <button type="button" class="btn btn-outline" (click)="showInvite.set(false)">Fermer</button>
+              <button type="button" class="btn btn-primary" (click)="copyInvite()"><app-meet-icon name="copy" /> Tout copier</button>
             </div>
           </section>
         </div>
@@ -3484,8 +3511,12 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
   readonly attachmentCount = computed(() =>
     this.attachments.count(this.meeting.id),
   );
-  readonly canModerate = computed(() => isModerator(this.role()));
-  readonly canEnd = computed(() => this.role() === 'manager');
+  /** Même règle que le serveur : animateur de la réunion ou staff. */
+  readonly canModerate = computed(
+    () => !!this.meeting.isHost || ['manager', 'super_admin'].includes(this.role() as string),
+  );
+  readonly canEnd = this.canModerate;
+  readonly showInvite = signal(false);
   readonly removal = signal<Participant | null>(null);
 
   readonly joined = signal(false);
@@ -3787,6 +3818,7 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     if (event.key === 'Escape') {
       // Ferme d’abord la fenêtre ou le menu ouvert, puis le panneau latéral.
       if (
+        this.showInvite() ||
         this.showHelp() ||
         this.confirmLeave() ||
         this.reactionsOpen() ||
@@ -3794,6 +3826,7 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
         this.removal() ||
         this.confirmStopShare()
       ) {
+        this.showInvite.set(false);
         this.confirmStopShare.set(false);
         this.removal.set(null);
         this.showSettings.set(false);
@@ -3814,6 +3847,7 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     )
       return;
     if (
+      this.showInvite() ||
       this.showHelp() ||
       this.confirmLeave() ||
       this.showSettings() ||
@@ -4644,23 +4678,26 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     this.recVideos.clear();
   }
 
-  async copyInvite(): Promise<void> {
-    const { meetingId, password } = this.meeting;
-    const text = [
-      'Identifiant : ' + (meetingId ?? '—'),
-      password ? 'Mot de passe : ' + password : '',
-    ]
-      .filter(Boolean)
-      .join('\n');
+  inviteRows() {
+    const { meetingId, password, classId } = this.meeting;
+    return [
+      { label: 'Identifiant', value: meetingId ?? '', done: 'Identifiant copié.', empty: '—' },
+      { label: 'Mot de passe', value: password ?? '', done: 'Mot de passe copié.',
+        empty: classId ? 'Aucun : accès avec le compte de classe.' : 'Visible par l’animateur et le staff.' },
+      { label: 'Lien d’invitation', value: inviteLinkOf(meetingId, password), done: 'Lien copié.', empty: '—' },
+    ];
+  }
+
+  copyInvite(): Promise<void> {
+    return this.copyText(inviteTextOf(this.meeting), 'Invitation copiée.');
+  }
+
+  async copyText(value: string, message: string): Promise<void> {
     try {
-      await navigator.clipboard.writeText(text);
-      this.notify(
-        password
-          ? 'Identifiant et mot de passe copiés.'
-          : 'Identifiant copié (mot de passe indisponible).',
-      );
+      await navigator.clipboard.writeText(value);
+      this.notify(message);
     } catch {
-      this.notify('Copie impossible dans ce navigateur.');
+      this.notify('Copie impossible : sélectionnez le texte manuellement.');
     }
   }
 

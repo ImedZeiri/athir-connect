@@ -1179,7 +1179,7 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
         return;
       }
 
-      this.meetings.joinedMeeting.set({ ...result.meeting, password: this.joinPassword });
+      this.meetings.joinedMeeting.set({ ...result.meeting, password: this.joinPassword.trim().toUpperCase() });
       this.joinRequested.emit({ meetingId: id, password: this.joinPassword });
       this.closeJoinModal();
       void this.router.navigateByUrl('/meetings');
@@ -1193,10 +1193,13 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
   /** Lien d'invitation `?join=ABC-123-XYZ` : ouvre la modale avec l'identifiant pré-rempli. */
   private openJoinFromInviteLink(url: string): void {
     if (!this.isJoinCta) return;
-    const code = this.router.parseUrl(url).queryParams['join'];
+    const tree = this.router.parseUrl(url);
+    const code = tree.queryParams['join'];
     if (typeof code !== 'string' || !/^[A-Za-z0-9-]{3,32}$/.test(code)) return;
     this.openJoinModal();
     this.joinMeetingId = code.toUpperCase();
+    // après openJoinModal(), qui vide les champs
+    this.joinPassword = new URLSearchParams(tree.fragment ?? '').get('pwd') ?? '';
   }
 
   // ---------- Menu déroulant "Créer une réunion" (manager) ----------
@@ -1213,13 +1216,17 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   closeCreateMenu(restoreFocus = false): void {
+    if (!this.createMenuOpen && !this.createdMeeting) return;
     const wasOpen = this.createMenuOpen;
+    const hadCreated = !!this.createdMeeting;
     this.createMenuOpen = false;
     this.copiedField = null;
     this.copyError = null;
     this.showPassword = false;
-    if (!this.createdMeeting && !this.createPending) this.resetCreateDraft();
+    this.resetCreateDraft();
+    this.createdMeeting = null;
     if (wasOpen && restoreFocus) this.ctaButton?.nativeElement.focus();
+    if (hadCreated) void this.router.navigateByUrl('/meetings');
   }
 
   startAnotherMeeting(): void {
@@ -1303,25 +1310,8 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
         waitingRoomEnabled: this.createWaitingRoomEnabled
       };
       this.createdMeeting = summary;
+      this.meetings.lastCreatedId.set(meeting.id);
       this.focusCreateContent();
-      this.createRequested.emit({
-        title,
-        host,
-        meetingId: summary.meetingId,
-        password,
-        startNow,
-        startsAt: summary.startsAt,
-        durationMinutes,
-        isRecurring: recurring,
-        recurrenceCycle: cycle,
-        description,
-        participantGroups,
-        recordingEnabled: this.createRecordingEnabled,
-        waitingRoomEnabled: this.createWaitingRoomEnabled
-      });
-      if (startNow) {
-        this.meetings.joinedMeeting.set({ ...meeting, password });
-      }
     } catch (error) {
       this.createError =
         error instanceof MeetingCreateError
@@ -1380,10 +1370,16 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
     }
   }
 
-  /** Copie tout le message d'invitation (titre, date, identifiants, lien). */
+  get inviteLink(): string {
+    const meeting = this.createdMeeting;
+    if (!meeting?.meetingId) return '';
+    const link = `${window.location.origin}/meetings?join=${encodeURIComponent(meeting.meetingId)}`;
+    return meeting.password ? `${link}#pwd=${encodeURIComponent(meeting.password)}` : link;
+  }
+
+  /** Copie uniquement le lien d'invitation. */
   copyInvitation(): void {
-    const message = this.buildInvitation();
-    if (message) void this.copyValue(message, 'invite');
+    if (this.inviteLink) void this.copyValue(this.inviteLink, 'invite');
   }
 
   shareWhatsApp(): void {
@@ -1458,7 +1454,7 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
       when: meeting.startNow ? '' : `${this.t('app.create.when')} : ${this.createdWhen}\n\n`,
       id: meeting.meetingId,
       password: meeting.password,
-      link: `${window.location.origin}/meetings?join=${encodeURIComponent(meeting.meetingId)}`
+      link: this.inviteLink
     };
     return this.t('app.create.inviteMessage').replace(
       /\{(title|when|id|password|link)\}/g,

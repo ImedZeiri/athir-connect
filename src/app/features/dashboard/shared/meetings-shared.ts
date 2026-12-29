@@ -213,3 +213,26 @@ export function formatBytes(bytes: number): string {
 export function initialsOf(name: string): string {
   return name.split(/\s+/).map((part) => part.charAt(0)).join('').slice(0, 2).toUpperCase();
 }
+
+export interface MeetingAccess {
+  title: string;
+  meetingId?: string | null;
+  password?: string | null;
+}
+
+/** Le mot de passe va après « # » : le navigateur ne l'envoie pas au serveur. */
+export function inviteLinkOf(meetingId?: string | null, password?: string | null): string {
+  if (!meetingId) return '';
+  const link = `${window.location.origin}/meetings?join=${encodeURIComponent(meetingId)}`;
+  return password ? `${link}#pwd=${encodeURIComponent(password)}` : link;
+}
+
+/** Message complet : titre, identifiant, mot de passe (s'il est connu) et lien. */
+export function inviteTextOf(m: MeetingAccess): string {
+  return [
+    m.title,
+    'Identifiant : ' + (m.meetingId ?? '—'),
+    m.password ? 'Mot de passe : ' + m.password : '',
+    m.meetingId ? 'Lien : ' + inviteLinkOf(m.meetingId, m.password) : '',
+  ].filter(Boolean).join('\n');
+}

@@ -2658,3 +2658,91 @@ $bp-phone: 560px;
     margin-top: 8px;
   }
 }
+
+/* ============================================================
+   10. LIEN D'INVITATION, MOBILE ET TACTILE
+   ============================================================ */
+
+/* ----- Réunion créée : titre + lien + copie ----- */
+.site-header .join-dropdown.create-menu .created-box {
+  gap: 8px;
+
+  > .summary-title {
+    margin: 0;
+    color: $navy;
+    font-size: 13px;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+
+  .cred-row {
+    grid-template-columns: minmax(0, 1fr);
+
+    .cred-value {
+      font-size: $fs-ui;
+      font-weight: 500;
+      letter-spacing: 0;   // une URL espacée devient illisible
+      line-height: 1.45;
+    }
+  }
+
+  /* action principale du panneau */
+  .invite-copy {
+    min-height: 36px;
+    border-color: $navy;
+    color: #fff;
+    background: $navy;
+
+    &:hover {
+      border-color: #1b2e50;
+      background: #1b2e50;
+    }
+  }
+}
+
+/* ----- Menu utilisateur replié : dans le flux, comme Rejoindre / Créer.
+   Le parent animé et défilant découpait le panneau en position: fixed. ----- */
+@include below($bp-nav) {
+  .site-header .primary-navigation.is-open {
+    .user-menu:has(.user-dropdown) {
+      flex: 1 1 100%;
+      margin-inline-start: 0;
+
+      .user-toggle {
+        display: flex;
+        margin-inline-start: auto;
+      }
+    }
+
+    .user-dropdown {
+      position: static;
+      width: 100%;
+      min-width: 0;
+      margin-top: 8px;
+    }
+  }
+}
+
+/* ----- Tactile : cibles plus grandes, pas de zoom iOS à la saisie (16px) ----- */
+@media (pointer: coarse) {
+  .site-header .join-wrap .join-dropdown {
+    .join-modal-close {
+      width: 40px;
+      height: 40px;
+    }
+
+    .join-field input,
+    .join-field textarea,
+    .recurrence-select {
+      font-size: 16px;
+    }
+
+    .toggle-check {
+      min-height: 40px;
+    }
+
+    .invite-copy {
+      min-height: 44px;
+    }
+  }
+}
