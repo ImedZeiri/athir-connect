@@ -82,6 +82,7 @@ export class MeetingsService {
   readonly nextClass = this._nextClass.asReadonly();
 
   readonly joinedId = signal<string | null>(null);
+  readonly joinedMeeting = signal<Meeting | null>(null);
   readonly lastCreatedId = signal<string | null>(null);
 
   private readonly WHITEBOARD_PREFIX = 'athir.whiteboard.v1.';
@@ -136,6 +137,7 @@ export class MeetingsService {
     if (result.ok && this.joinedId() !== result.meeting.id) {
       this._meetings.update(list => list.map(m => m.id === result.meeting.id ? result.meeting : m));
       this.joinedId.set(result.meeting.id);
+      this.joinedMeeting.set(result.meeting);
     }
     return result;
   }
@@ -145,7 +147,10 @@ export class MeetingsService {
       this.http.patch<Meeting>(`${API}/meetings/${id}/end`, {})
     );
     this._meetings.update(list => list.map(m => m.id === id ? updated : m));
-    if (this.joinedId() === id) this.joinedId.set(null);
+    if (this.joinedId() === id) {
+      this.joinedId.set(null);
+      this.joinedMeeting.set(null);
+    }
   }
 
   saveWhiteboard(meetingId: string, imageData: string): boolean {

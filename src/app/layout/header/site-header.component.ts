@@ -1179,6 +1179,7 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
         return;
       }
 
+      this.meetings.joinedMeeting.set({ ...result.meeting, password: this.joinPassword });
       this.joinRequested.emit({ meetingId: id, password: this.joinPassword });
       this.closeJoinModal();
       void this.router.navigateByUrl('/meetings');
@@ -1318,6 +1319,9 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
         recordingEnabled: this.createRecordingEnabled,
         waitingRoomEnabled: this.createWaitingRoomEnabled
       });
+      if (startNow) {
+        this.meetings.joinedMeeting.set({ ...meeting, password });
+      }
     } catch (error) {
       this.createError =
         error instanceof MeetingCreateError

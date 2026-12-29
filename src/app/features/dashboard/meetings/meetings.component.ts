@@ -1,6 +1,7 @@
 import {
   Component,
   computed,
+  effect,
   ElementRef,
   HostListener,
   inject,
@@ -532,6 +533,17 @@ export class MeetingsComponent implements OnInit, OnDestroy {
   private toastTimer?: ReturnType<typeof setTimeout>;
   private copyTimer?: ReturnType<typeof setTimeout>;
 
+  constructor() {
+    effect(() => {
+      const joined = this.service.joinedMeeting();
+      if (joined && !this.activeMeeting()) {
+        this.expandedMeetingId.set(null);
+        this.activeMeeting.set(joined);
+        this.service.joinedMeeting.set(null);
+      }
+    }, { allowSignalWrites: true });
+  }
+
   @ViewChild('search') private searchInput?: ElementRef<HTMLInputElement>;
 
   @HostListener('document:keydown', ['$event'])
@@ -646,7 +658,6 @@ export class MeetingsComponent implements OnInit, OnDestroy {
   }
 
   openRoom(meeting: Meeting): void {
-    if (meeting.status !== 'live') return;
     this.expandedMeetingId.set(null);
     this.activeMeeting.set(meeting);
   }
