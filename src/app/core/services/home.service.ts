@@ -62,7 +62,7 @@ export class HomeContentService {
     return this.http.get<HomeContent>(API);
   }
 
-  /* ── Administration (manager, super_admin) ── */
+  /* ── Administration (manager, founder) ── */
   preview() { return this.http.get<HomeContent>(`${API}/preview`); }
   status() { return this.http.get<PublicationStatus>(`${API}/status`); }
   publish() { return this.http.post<PublicationStatus>(`${API}/publish`, {}); }

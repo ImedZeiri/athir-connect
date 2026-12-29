@@ -4,5 +4,5 @@ import { AuthService } from '../services/auth.service';
 
 export const managerGuard: CanActivateFn = () => {
   const role = inject(AuthService).role();
-  return role === 'manager' || role === 'super_admin' || inject(Router).createUrlTree(['/dashboard']);
+  return role === 'manager' || role === 'founder' || inject(Router).createUrlTree(['/dashboard']);
 };

@@ -3,7 +3,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Router } from '@angular/router';
 import { Observable, tap, throwError, catchError, map, of, timeout } from 'rxjs';
 
-export type UserRole = 'student' | 'teacher' | 'manager' | 'super_admin';
+export type UserRole = 'student' | 'teacher' | 'manager' | 'founder';
 
 export interface AuthUser {
   id: number;

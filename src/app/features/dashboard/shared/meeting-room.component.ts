@@ -3519,7 +3519,7 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
   );
   /** Même règle que le serveur : animateur de la réunion ou staff. */
   readonly canModerate = computed(
-    () => !!this.meeting.isHost || ['manager', 'super_admin'].includes(this.role() as string),
+    () => !!this.meeting.isHost || ['manager', 'founder'].includes(this.role() as string),
   );
   readonly canEnd = this.canModerate;
   readonly showInvite = signal(false);

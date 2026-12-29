@@ -68,7 +68,7 @@ function loadFavorites(): string[] {
                 @case ('manager') {
                   Lancez vos sessions et gardez votre équipe coordonnée.
                 }
-                @case ('super_admin') {
+                @case ('founder') {
                   Suivez et gérez toutes les réunions.
                 }
                 @default {
@@ -479,7 +479,7 @@ export class MeetingsComponent implements OnInit, OnDestroy {
   private readonly auth = inject(AuthService);
   private readonly attachments = inject(MeetingAttachmentsService);
   readonly role = this.auth.role;
-  readonly isStaff = computed(() => ['manager', 'super_admin'].includes(this.role() as string));
+  readonly isStaff = computed(() => ['manager', 'founder'].includes(this.role() as string));
 
   readonly meetings = this.service.meetings;
   readonly joinedId = this.service.joinedId;

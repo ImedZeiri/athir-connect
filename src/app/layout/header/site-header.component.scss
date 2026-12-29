@@ -262,7 +262,7 @@ $bp-phone: 560px;
   &[data-role="student"] { --role: #1a3a6b; --role-soft: rgb(26 58 107 / 10%); }
   &[data-role="teacher"] { --role: #1f7a55; --role-soft: rgb(31 122 85 / 12%); }
   &[data-role="manager"] { --role: #c98f00; --role-soft: rgb(232 168 0 / 16%); }
-  &[data-role="super_admin"] { --role: #7e22ce; --role-soft: rgb(126 34 206 / 12%); }
+  &[data-role="founder"] { --role: #7e22ce; --role-soft: rgb(126 34 206 / 12%); }
 
   /* Filet or qui se déploie au scroll */
   &::after {

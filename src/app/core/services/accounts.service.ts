@@ -2,7 +2,7 @@ import { Injectable, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { tap } from 'rxjs';
 
-export type AccountRole = 'student' | 'teacher' | 'manager' | 'super_admin';
+export type AccountRole = 'student' | 'teacher' | 'manager' | 'founder';
 export type AccountFilter = 'all' | 'student' | 'teacher';
 
 export interface Author { id: number; name: string; }
@@ -17,7 +17,7 @@ export interface Account {
   isActive: boolean;
   createdAt: string;
   classId: number | null;
-  /** Renvoyés par le serveur au super admin uniquement. */
+  /** Renvoyés par le serveur au founder uniquement. */
   createdBy?: Author | null;
   updatedBy?: Author | null;
   updatedAt?: string | null;
@@ -43,7 +43,7 @@ export interface SchoolClass {
   active: boolean;
   schedule: Schedule;
   createdAt: string;
-  /** Renvoyés par le serveur au super admin uniquement. */
+  /** Renvoyés par le serveur au founder uniquement. */
   createdBy?: Author | null;
   updatedBy?: Author | null;
   updatedAt?: string | null;

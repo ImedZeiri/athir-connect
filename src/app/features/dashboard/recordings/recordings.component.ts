@@ -58,7 +58,7 @@ function loadFavorites(): string[] {
               @case ('manager') {
                 Gérez les replays de vos sessions passées.
               }
-              @case ('super_admin') {
+              @case ('founder') {
                 Gérez les replays de toutes les sessions.
               }
               @case ('teacher') {
@@ -329,7 +329,7 @@ function loadFavorites(): string[] {
 export class RecordingsComponent implements OnInit, OnDestroy {
   private readonly auth = inject(AuthService);
   readonly role = this.auth.role;
-  readonly isStaff = computed(() => ['manager', 'super_admin'].includes(this.role() as string));
+  readonly isStaff = computed(() => ['manager', 'founder'].includes(this.role() as string));
 
   private readonly service = inject(RecordingsService);
   private readonly router = inject(Router);

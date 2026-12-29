@@ -121,9 +121,9 @@ const addMinutes = (time: string, delta: number) => {
 };
 let pickerId = 0;
 
-const isStaff = (role: string) => role === 'manager' || role === 'super_admin';
+const isStaff = (role: string) => role === 'manager' || role === 'founder';
 
-/** Onglet « Tous » = élèves + enseignants ; managers et super admins sont dans « Staff interne ». */
+/** Onglet « Tous » = élèves + enseignants ; managers et founders sont dans « Staff interne ». */
 const inTab = (a: Account, tab: AccountTab) =>
   tab === 'all' ? !isStaff(a.role) : tab === 'staff' ? isStaff(a.role) : a.role === tab;
 
@@ -986,7 +986,7 @@ export class DatePickerComponent {
                 <option value="student">Étudiant</option>
                 <option value="teacher">Enseignant</option>
                 @if (isSuperAdmin() || form.role === 'manager') { <option value="manager">Manager</option> }
-                @if (isSuperAdmin()) { <option value="super_admin">Super admin</option> }
+                @if (isSuperAdmin()) { <option value="founder">Founder</option> }
               </select>
             </div>
             @if (!isStaff(form.role)) {
@@ -1109,7 +1109,7 @@ export class DatePickerComponent {
       .account-card { --role: #2f5fd0; min-width: 0; background: var(--surface); animation: card-in 240ms ease-out backwards; transition: background 140ms ease, border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease; }
       .account-card.role-teacher { --role: #15803d; }
       .account-card.role-manager { --role: #b45309; }
-      .account-card.role-super_admin { --role: #7e22ce; }
+      .account-card.role-founder { --role: #7e22ce; }
       .account-card.inactive .who, .account-card.inactive .contact, .account-card.inactive .klass, .account-card.inactive .joined { opacity: .6; }
       .who { display: flex; min-width: 0; align-items: center; gap: 10px; }
       .pick, .pick-space { flex: 0 0 16px; width: 16px; }
@@ -1128,7 +1128,7 @@ export class DatePickerComponent {
       .badge.student { background: #dbeafe; color: #1d4ed8; }
       .badge.teacher { background: #dcfce7; color: #15803d; }
       .badge.manager { background: #fef3c7; color: #92400e; }
-      .badge.super_admin { background: #f3e8ff; color: #7e22ce; }
+      .badge.founder { background: #f3e8ff; color: #7e22ce; }
       .badge.live { background: #dcfce7; color: #15803d; }
       .badge.inactive { background: #fee2e2; color: #b91c1c; }
       .contact { display: flex; min-width: 0; flex-direction: column; align-items: flex-start; gap: 2px; font-size: .68rem; }
@@ -1445,9 +1445,9 @@ export class AccountsComponent implements OnInit, OnDestroy {
   readonly svc = inject(AccountsService);
   private readonly auth = inject(AuthService);
 
-  /** Accès à la gestion : manager ou super admin. */
+  /** Accès à la gestion : manager ou founder. */
   readonly isManager = computed(() => isStaff(this.auth.role() ?? ''));
-  readonly isSuperAdmin = computed(() => this.auth.role() === 'super_admin');
+  readonly isSuperAdmin = computed(() => this.auth.role() === 'founder');
   readonly isStaff = isStaff;
   isSelf(a: Account): boolean { return a.id === this.auth.currentUser()?.id; }
   /** Un manager ne touche pas aux comptes du staff, sauf le sien. */
@@ -1741,7 +1741,7 @@ export class AccountsComponent implements OnInit, OnDestroy {
   roleLabel(role: AccountRole): string {
     if (role === 'student') return 'Étudiant';
     if (role === 'teacher') return 'Enseignant';
-    return role === 'super_admin' ? 'Super admin' : 'Manager';
+    return role === 'founder' ? 'Founder' : 'Manager';
   }
 
   setTab(tab: AccountTab): void {

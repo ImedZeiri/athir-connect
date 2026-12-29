@@ -124,11 +124,11 @@ const FALLBACK_LABELS: Record<string, Dict> = {
     'app.role.student': 'Étudiant',
     'app.role.teacher': 'Enseignant',
     'app.role.manager': 'Manager',
-    'app.role.super_admin': 'Super admin',
+    'app.role.founder': 'Founder',
     'app.space.student': 'Espace étudiant',
     'app.space.teacher': 'Espace enseignant',
     'app.space.manager': 'Espace gestion',
-    'app.space.super_admin': 'Espace gestion',
+    'app.space.founder': 'Espace gestion',
     'app.userMenu': 'Menu du compte',
     'app.backSite': 'Retour au site',
     'app.join.title': 'Rejoindre une réunion',
@@ -234,11 +234,11 @@ const FALLBACK_LABELS: Record<string, Dict> = {
     'app.role.student': 'Student',
     'app.role.teacher': 'Teacher',
     'app.role.manager': 'Manager',
-    'app.role.super_admin': 'Super admin',
+    'app.role.founder': 'Founder',
     'app.space.student': 'Student space',
     'app.space.teacher': 'Teacher space',
     'app.space.manager': 'Management space',
-    'app.space.super_admin': 'Management space',
+    'app.space.founder': 'Management space',
     'app.userMenu': 'Account menu',
     'app.backSite': 'Back to website',
     'app.join.title': 'Join a meeting',
@@ -344,11 +344,11 @@ const FALLBACK_LABELS: Record<string, Dict> = {
     'app.role.student': 'Student',
     'app.role.teacher': 'Lehrkraft',
     'app.role.manager': 'Manager',
-    'app.role.super_admin': 'Super admin',
+    'app.role.founder': 'Founder',
     'app.space.student': 'Studentenbereich',
     'app.space.teacher': 'Lehrerbereich',
     'app.space.manager': 'Verwaltungsbereich',
-    'app.space.super_admin': 'Verwaltungsbereich',
+    'app.space.founder': 'Verwaltungsbereich',
     'app.userMenu': 'Kontomenü',
     'app.backSite': 'Zurück zur Website',
     'app.join.title': 'Einem Meeting beitreten',
@@ -454,11 +454,11 @@ const FALLBACK_LABELS: Record<string, Dict> = {
     'app.role.student': 'طالب',
     'app.role.teacher': 'أستاذ',
     'app.role.manager': 'مدير',
-    'app.role.super_admin': 'مدير عام',
+    'app.role.founder': 'مدير عام',
     'app.space.student': 'فضاء الطالب',
     'app.space.teacher': 'فضاء الأستاذ',
     'app.space.manager': 'فضاء الإدارة',
-    'app.space.super_admin': 'فضاء الإدارة',
+    'app.space.founder': 'فضاء الإدارة',
     'app.userMenu': 'قائمة الحساب',
     'app.backSite': 'العودة إلى الموقع',
     'app.join.title': 'الانضمام إلى اجتماع',
@@ -568,14 +568,14 @@ const ROLE_LINKS: Record<UserRole, HeaderLink[]> = {
   student: LEARNING_LINKS,
   teacher: LEARNING_LINKS,
   manager: MANAGER_LINKS,
-  super_admin: MANAGER_LINKS
+  founder: MANAGER_LINKS
 };
 
 const ROLE_CTA: Record<UserRole, HeaderLink> = {
   student: { key: 'app.cta.join', path: '/meetings' },
   teacher: { key: 'app.cta.join', path: '/meetings' },
   manager: { key: 'app.cta.create', path: '/accounts' },
-  super_admin: { key: 'app.cta.create', path: '/accounts' }
+  founder: { key: 'app.cta.create', path: '/accounts' }
 };
 
 @Component({
@@ -834,7 +834,7 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
 
   /** Le CTA "Créer" doit ouvrir le menu de création pour les managers. */
   get isCreateCta(): boolean {
-    return this.role === 'manager' || this.role === 'super_admin';
+    return this.role === 'manager' || this.role === 'founder';
   }
 
   get isCreateTitleValid(): boolean {

@@ -226,10 +226,10 @@ export class DashboardPageComponent implements OnInit {
   readonly user = this.auth.currentUser;
   readonly role = computed<string>(() => this.auth.role() ?? '');
   readonly isAdmin = computed(
-    () => this.role() === 'manager' || this.role() === 'super_admin',
+    () => this.role() === 'manager' || this.role() === 'founder',
   );
-  /** Le super admin voit les blocs de tous les rôles. */
-  readonly isSuperAdmin = computed(() => this.role() === 'super_admin');
+  /** Le founder voit les blocs de tous les rôles. */
+  readonly isSuperAdmin = computed(() => this.role() === 'founder');
 
   private readonly now = new Date();
   readonly greeting = this.now.getHours() < 18 ? 'Bonjour' : 'Bonsoir';
@@ -245,7 +245,7 @@ export class DashboardPageComponent implements OnInit {
           student: 'Espace Étudiant',
           teacher: 'Espace Enseignant',
           manager: 'Espace Manager',
-          super_admin: 'Espace Super admin',
+          founder: 'Espace Founder',
         }) as Record<string, string>
       )[this.role()] ?? '',
   );
@@ -398,7 +398,7 @@ export class DashboardPageComponent implements OnInit {
                 })),
       },
     ];
-    if (this.role() === 'super_admin') {
+    if (this.role() === 'founder') {
       const s = this.storage();
       const KINDS: Record<string, string> = {
         image: 'Images',
@@ -677,7 +677,7 @@ export class DashboardPageComponent implements OnInit {
       },
     ];
 
-    if (this.role() === 'super_admin') {
+    if (this.role() === 'founder') {
       panels.push(recordings());
       const s = this.storage();
       const gb = (n: number) => (n / 1024 ** 3).toFixed(1) + ' Go';
@@ -694,7 +694,7 @@ export class DashboardPageComponent implements OnInit {
                   title: 'Membres du staff',
                   tag: String(
                     this.users()!.filter(
-                      (u) => u.role === 'manager' || u.role === 'super_admin',
+                      (u) => u.role === 'manager' || u.role === 'founder',
                     ).length,
                   ),
                 },
@@ -753,7 +753,7 @@ export class DashboardPageComponent implements OnInit {
       link('Inscriptions', 'notes', ROUTES.enrollments),
       link('Utilisateurs', 'users', ROUTES.users),
     ];
-    return this.role() === 'super_admin'
+    return this.role() === 'founder'
       ? [
           ...admin,
           link('Classes', 'book', ROUTES.classes),

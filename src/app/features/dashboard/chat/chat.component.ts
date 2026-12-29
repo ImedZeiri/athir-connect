@@ -1770,7 +1770,7 @@ export class ChatComponent implements OnInit, AfterViewChecked, OnDestroy {
   get conversations(): Conversation[] { return this.conversationsView(); }
   /** Mêmes rôles que côté serveur. */
   get canModerate(): boolean {
-    return ['manager', 'super_admin'].includes(this.auth.currentUser()?.role ?? '');
+    return ['manager', 'founder'].includes(this.auth.currentUser()?.role ?? '');
   }
   get hasOlder(): boolean { return !!this.older()[this.activeConversation.id]; }
 
