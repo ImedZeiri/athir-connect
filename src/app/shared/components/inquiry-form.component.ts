@@ -203,9 +203,7 @@ export class InquiryFormComponent {
     { code: 'A1', key: 'form.levelA1' },
     { code: 'A2', key: 'form.levelA2' },
     { code: 'B1', key: 'form.levelB1' },
-    { code: 'B2', key: 'form.levelB2' },
-    { code: 'C1', key: 'form.levelC1' },
-    { code: 'C2', key: 'form.levelC2' }
+    { code: 'B2', key: 'form.levelB2' }
   ];
   request = this.emptyRequest();
   whatsappUrl = '';
