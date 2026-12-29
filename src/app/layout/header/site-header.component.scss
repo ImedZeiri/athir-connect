@@ -792,6 +792,8 @@ $bp-phone: 560px;
 
 .notification-menu-wrap {
   position: relative;
+  z-index: 40;
+  flex: 0 0 auto;
 }
 
 .notification-toggle {
@@ -850,9 +852,10 @@ $bp-phone: 560px;
 
 .notification-menu {
   @include dropdown-panel;
-  width: min(340px, calc(100vw - 24px));
+  width: min(380px, calc(100vw - 24px));
   max-height: min(420px, calc(100vh - 90px));
   overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .notification-head {
@@ -1576,7 +1579,19 @@ $bp-phone: 560px;
     border-inline-start: 0;
   }
 
-  .notification-menu-wrap { order: 1; margin-inline-start: auto; }
+  .notification-menu-wrap {
+    margin-inline-start: auto;
+  }
+
+  .notification-menu {
+    position: fixed;
+    inset-block-start: calc(var(--frame-h) + 8px);
+    inset-inline-end: 12px;
+    inset-inline-start: auto;
+    width: min(380px, calc(100vw - 24px));
+    max-height: calc(100dvh - var(--frame-h) - 24px);
+    transform-origin: top right;
+  }
 
   /* Panneaux en « bottom sheet » */
   .user-dropdown,

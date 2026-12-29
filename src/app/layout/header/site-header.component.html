@@ -70,62 +70,64 @@
       </div>
 
       <div class="nav-utilities">
-        <div
-          class="language-picker"
-          [class.is-open]="languageMenuOpen"
-          (focusout)="onLanguageFocusOut($event)"
-        >
-          <button
-            #languageToggle
-            class="language-toggle"
-            type="button"
-            aria-haspopup="menu"
-            [attr.aria-expanded]="languageMenuOpen"
-            [attr.aria-controls]="languageMenuOpen ? 'language-menu' : null"
-            [attr.aria-label]="t('header.language') + ': ' + selectedLanguageLabel"
-            (click)="toggleLanguageMenu()"
-            (keydown)="onLanguageToggleKeydown($event)"
+        @if (!isLoggedIn) {
+          <div
+            class="language-picker"
+            [class.is-open]="languageMenuOpen"
+            (focusout)="onLanguageFocusOut($event)"
           >
-            <svg class="language-globe" viewBox="0 0 20 20" aria-hidden="true">
-              <circle cx="10" cy="10" r="7.1"></circle>
-              <path d="M2.9 10h14.2M10 2.9c1.9 2 2.8 4.4 2.8 7.1s-.9 5.1-2.8 7.1C8.1 15.1 7.2 12.7 7.2 10s.9-5.1 2.8-7.1Z"></path>
-            </svg>
-            <span class="language-current">{{ selectedLanguageLabel }}</span>
-            <svg class="language-chevron" viewBox="0 0 12 12" aria-hidden="true">
-              <path d="m3 4.5 3 3 3-3"></path>
-            </svg>
-          </button>
-          @if (languageMenuOpen) {
-            <div
-              #languageMenu
-              class="language-menu"
-              id="language-menu"
-              role="menu"
-              [attr.aria-label]="t('header.language')"
-              (keydown)="handleLanguageMenuKeydown($event)"
+            <button
+              #languageToggle
+              class="language-toggle"
+              type="button"
+              aria-haspopup="menu"
+              [attr.aria-expanded]="languageMenuOpen"
+              [attr.aria-controls]="languageMenuOpen ? 'language-menu' : null"
+              [attr.aria-label]="t('header.language') + ': ' + selectedLanguageLabel"
+              (click)="toggleLanguageMenu()"
+              (keydown)="onLanguageToggleKeydown($event)"
             >
-              @for (option of languages; track option.code) {
-                <button
-                  class="language-option"
-                  type="button"
-                  role="menuitemradio"
-                  [attr.aria-checked]="languageCode === option.code"
-                  [attr.tabindex]="languageCode === option.code ? 0 : -1"
-                  [class.is-selected]="languageCode === option.code"
-                  (click)="selectLanguage(option.code)"
-                >
-                  <span>{{ option.nativeName }}</span>
-                  <span class="language-option-code">{{ option.code.toUpperCase() }}</span>
-                  @if (languageCode === option.code) {
-                    <svg class="language-option-check" viewBox="0 0 16 16" aria-hidden="true">
-                      <path d="m3 8 3.2 3.2L13 4.5"></path>
-                    </svg>
-                  }
-                </button>
-              }
-            </div>
-          }
-        </div>
+              <svg class="language-globe" viewBox="0 0 20 20" aria-hidden="true">
+                <circle cx="10" cy="10" r="7.1"></circle>
+                <path d="M2.9 10h14.2M10 2.9c1.9 2 2.8 4.4 2.8 7.1s-.9 5.1-2.8 7.1C8.1 15.1 7.2 12.7 7.2 10s.9-5.1 2.8-7.1Z"></path>
+              </svg>
+              <span class="language-current">{{ selectedLanguageLabel }}</span>
+              <svg class="language-chevron" viewBox="0 0 12 12" aria-hidden="true">
+                <path d="m3 4.5 3 3 3-3"></path>
+              </svg>
+            </button>
+            @if (languageMenuOpen) {
+              <div
+                #languageMenu
+                class="language-menu"
+                id="language-menu"
+                role="menu"
+                [attr.aria-label]="t('header.language')"
+                (keydown)="handleLanguageMenuKeydown($event)"
+              >
+                @for (option of languages; track option.code) {
+                  <button
+                    class="language-option"
+                    type="button"
+                    role="menuitemradio"
+                    [attr.aria-checked]="languageCode === option.code"
+                    [attr.tabindex]="languageCode === option.code ? 0 : -1"
+                    [class.is-selected]="languageCode === option.code"
+                    (click)="selectLanguage(option.code)"
+                  >
+                    <span>{{ option.nativeName }}</span>
+                    <span class="language-option-code">{{ option.code.toUpperCase() }}</span>
+                    @if (languageCode === option.code) {
+                      <svg class="language-option-check" viewBox="0 0 16 16" aria-hidden="true">
+                        <path d="m3 8 3.2 3.2L13 4.5"></path>
+                      </svg>
+                    }
+                  </button>
+                }
+              </div>
+            }
+          </div>
+        }
 
         @if (user; as u) {
           @if (cta; as action) {
@@ -432,56 +434,6 @@
             </div>
           }
 
-          <div class="notification-menu-wrap">
-            <button
-              type="button"
-              class="notification-toggle"
-              [attr.aria-expanded]="notificationsOpen"
-              aria-label="Notifications"
-              (click)="toggleNotifications()"
-            >
-              <svg class="notification-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path d="M18 9a6 6 0 0 0-12 0c0 6.5-2.5 7-2.5 9h17c0-2-2.5-2.5-2.5-9Z" />
-                <path d="M9.5 21h5" />
-                <path d="M3.5 9.5a8 8 0 0 1 1.25-4.3M20.5 9.5a8 8 0 0 0-1.25-4.3" />
-              </svg>
-              @if (notifications.unreadCount() > 0) {
-                <b class="notification-count">{{ notifications.unreadCount() }}</b>
-              }
-            </button>
-            @if (notificationsOpen) {
-              <div class="notification-menu" role="region" aria-label="Notifications">
-                <div class="notification-head">
-                  <strong>Notifications</strong>
-                  @if (notifications.unreadCount() > 0) {
-                    <button type="button" (click)="notifications.markAllRead()">Tout marquer lu</button>
-                  }
-                </div>
-                @for (item of notifications.items(); track item.id) {
-                  <article class="notification-item" [class.unread]="!item.readAt" (click)="readNotification(item.id)">
-                    <strong>{{ item.title }}</strong>
-                    <p>{{ item.message }}</p>
-                    <small>{{ item.createdAt | date:'short' }}</small>
-                    @if (!item.readAt) {
-                      <button
-                        type="button"
-                        class="notification-read-button"
-                        (click)="readNotification(item.id); $event.stopPropagation()"
-                      >
-                        Marquer comme lu
-                      </button>
-                    }
-                    @if (role === 'manager' && item.whatsappUrl && !item.whatsappSent) {
-                      <a [href]="item.whatsappUrl" target="_blank" rel="noopener" (click)="$event.stopPropagation()">Préparer WhatsApp</a>
-                    }
-                  </article>
-                } @empty {
-                  <p class="notification-empty">Aucune notification.</p>
-                }
-              </div>
-            }
-          </div>
-
           <div class="user-menu">
             <button
               #userToggle
@@ -542,6 +494,58 @@
         }
       </div>
     </nav>
+
+    @if (isLoggedIn) {
+      <div class="notification-menu-wrap">
+      <button
+        type="button"
+        class="notification-toggle"
+        [attr.aria-expanded]="notificationsOpen"
+        aria-label="Notifications"
+        (click)="toggleNotifications()"
+      >
+        <svg class="notification-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M18 9a6 6 0 0 0-12 0c0 6.5-2.5 7-2.5 9h17c0-2-2.5-2.5-2.5-9Z" />
+          <path d="M9.5 21h5" />
+          <path d="M3.5 9.5a8 8 0 0 1 1.25-4.3M20.5 9.5a8 8 0 0 0-1.25-4.3" />
+        </svg>
+        @if (notifications.unreadCount() > 0) {
+          <b class="notification-count">{{ notifications.unreadCount() }}</b>
+        }
+      </button>
+      @if (notificationsOpen) {
+        <div class="notification-menu" role="region" aria-label="Notifications">
+          <div class="notification-head">
+            <strong>Notifications</strong>
+            @if (notifications.unreadCount() > 0) {
+              <button type="button" (click)="notifications.markAllRead()">Tout marquer lu</button>
+            }
+          </div>
+          @for (item of notifications.items(); track item.id) {
+            <article class="notification-item" [class.unread]="!item.readAt" (click)="readNotification(item.id)">
+              <strong>{{ item.title }}</strong>
+              <p>{{ item.message }}</p>
+              <small>{{ item.createdAt | date:'short' }}</small>
+              @if (!item.readAt) {
+                <button
+                  type="button"
+                  class="notification-read-button"
+                  (click)="readNotification(item.id); $event.stopPropagation()"
+                >
+                  Marquer comme lu
+                </button>
+              }
+              @if (role === 'manager' && item.whatsappUrl && !item.whatsappSent) {
+                <a [href]="item.whatsappUrl" target="_blank" rel="noopener" (click)="$event.stopPropagation()">Préparer WhatsApp</a>
+              }
+            </article>
+          } @empty {
+            <p class="notification-empty">Aucune notification.</p>
+          }
+        </div>
+      }
+      </div>
+    }
   </div>
 
 </header>
