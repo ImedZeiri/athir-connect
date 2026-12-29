@@ -462,6 +462,15 @@
                     <strong>{{ item.title }}</strong>
                     <p>{{ item.message }}</p>
                     <small>{{ item.createdAt | date:'short' }}</small>
+                    @if (!item.readAt) {
+                      <button
+                        type="button"
+                        class="notification-read-button"
+                        (click)="readNotification(item.id); $event.stopPropagation()"
+                      >
+                        Marquer comme lu
+                      </button>
+                    }
                     @if (role === 'manager' && item.whatsappUrl && !item.whatsappSent) {
                       <a [href]="item.whatsappUrl" target="_blank" rel="noopener" (click)="$event.stopPropagation()">Préparer WhatsApp</a>
                     }

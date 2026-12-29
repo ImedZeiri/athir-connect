@@ -876,7 +876,14 @@ $bp-phone: 560px;
   strong { display: block; font-size: $fs-ui; }
   p { margin: 3px 0; color: var(--hd-text-soft); font-size: $fs-micro; line-height: 1.4; }
   small { color: var(--hd-text-soft); font-size: 10px; }
-  a { display: block; margin-top: 5px; color: var(--role-ink); font-size: $fs-micro; font-weight: 700; }
+  a, .notification-read-button {
+    display: block;
+    margin-top: 5px;
+    color: var(--role-ink);
+    font-size: $fs-micro;
+    font-weight: 700;
+  }
+  .notification-read-button { padding: 0; border: 0; background: transparent; cursor: pointer; }
 }
 
 .notification-empty { padding: 18px 10px; color: var(--hd-text-soft); font-size: $fs-ui; text-align: center; }

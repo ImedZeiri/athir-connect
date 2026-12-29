@@ -6,7 +6,7 @@ const API = 'https://athir-api.vercel.app/api/notifications';
 
 export interface AppNotification {
   id: number;
-  kind: 'payment_paid' | 'payment_failed' | 'meeting_started';
+  kind: 'payment_paid' | 'payment_failed' | 'meeting_started' | 'new_request';
   title: string;
   message: string;
   whatsappUrl: string | null;
@@ -35,11 +35,17 @@ export class NotificationsService {
 
   markRead(id: number): void {
     this.items.update(items => items.map(item => item.id === id ? { ...item, readAt: new Date().toISOString() } : item));
-    this.http.patch(`${API}/${id}/read`, {}).subscribe({ error: () => this.load() });
+    this.http.patch(`${API}/${id}/read`, {}).subscribe({
+      next: () => this.load(),
+      error: () => this.load(),
+    });
   }
 
   markAllRead(): void {
     this.items.update(items => items.map(item => ({ ...item, readAt: item.readAt ?? new Date().toISOString() })));
-    this.http.patch(`${API}/read-all`, {}).subscribe({ error: () => this.load() });
+    this.http.patch(`${API}/read-all`, {}).subscribe({
+      next: () => this.load(),
+      error: () => this.load(),
+    });
   }
 }
