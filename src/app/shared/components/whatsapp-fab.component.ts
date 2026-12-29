@@ -128,14 +128,14 @@ const HR_PATTERN = /(^|[^\p{L}])(rh|ressources humaines|recrutement|recruter|car
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6z"/></svg>
           </span>
           <span class="chat-pin-text">
-            <strong>Parler à un agent RH</strong>
-            <small>Réponse directe sur WhatsApp</small>
+            <strong>{{ i18n.t('wa.agent') }}</strong>
+            <small>{{ i18n.t('wa.agentResponse') }}</small>
           </span>
           <svg class="chat-pin-go" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10h11M10 4l6 6-6 6"/></svg>
         </a>
 
         <div class="chat-body" #scroller aria-live="polite">
-          <span class="chat-day">Aujourd’hui</span>
+          <span class="chat-day">{{ i18n.t('wa.today') }}</span>
 
           @for (m of messages(); track m.id) {
             <div class="msg" [class.msg-user]="m.from === 'user'" [class.msg-bot]="m.from === 'bot'">
@@ -160,13 +160,13 @@ const HR_PATTERN = /(^|[^\p{L}])(rh|ressources humaines|recrutement|recruter|car
           }
 
           @if (typing()) {
-            <div class="msg msg-bot msg-typing" aria-label="Écriture en cours">
+            <div class="msg msg-bot msg-typing" [attr.aria-label]="i18n.t('wa.typing')">
               <span></span><span></span><span></span>
             </div>
           }
 
           @if (showChips() && !typing()) {
-            <div class="chips" role="group" aria-label="Suggestions">
+            <div class="chips" role="group" [attr.aria-label]="i18n.t('wa.suggestions')">
               @for (t of topics; track t.id) {
                 <button class="chip" type="button" (click)="pick(t)">{{ t.label }}</button>
               }
@@ -182,12 +182,12 @@ const HR_PATTERN = /(^|[^\p{L}])(rh|ressources humaines|recrutement|recruter|car
             name="message"
             autocomplete="off"
             maxlength="240"
-            placeholder="Écrivez votre message…"
-            aria-label="Votre message"
+            [attr.placeholder]="i18n.t('wa.placeholder')"
+            [attr.aria-label]="i18n.t('wa.message')"
             [value]="draft()"
             (input)="draft.set(field.value)"
           >
-          <button class="chat-send" type="submit" aria-label="Envoyer" [disabled]="!draft().trim() || typing()">
+          <button class="chat-send" type="submit" [attr.aria-label]="i18n.t('wa.send')" [disabled]="!draft().trim() || typing()">
             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
               <path d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12 2-12 2 0 6.4Z" fill="currentColor"/>
             </svg>
@@ -211,7 +211,7 @@ const HR_PATTERN = /(^|[^\p{L}])(rh|ressources humaines|recrutement|recruter|car
           </svg>
           <span class="fab-pulse" aria-hidden="true"></span>
           @if (unread() > 0) {
-            <span class="fab-badge" aria-label="1 nouveau message">{{ unread() }}</span>
+            <span class="fab-badge" [attr.aria-label]="'1 ' + i18n.t('wa.newMessage')">{{ unread() }}</span>
           }
         } @else {
           <svg viewBox="0 0 14 14" fill="none" aria-hidden="true" class="fab-close">
@@ -727,7 +727,7 @@ export class WhatsappFabComponent {
     if (!this.started) {
       this.started = true;
       this.say(
-        [this.i18n.t('wa.greeting'), 'Que puis-je faire pour vous aujourd’hui ? Choisissez un sujet ou écrivez-moi 👇'],
+        [this.i18n.t('wa.greeting'), this.i18n.t('wa.intro')],
         () => this.showChips.set(true),
       );
     }

@@ -1,4 +1,4 @@
-import { Component, effect, inject, OnDestroy } from '@angular/core';
+import { Component, inject, OnDestroy } from '@angular/core';
 import { NavigationEnd, Router, RouterOutlet } from '@angular/router';
 import { filter, Subscription } from 'rxjs';
 import { I18nService } from './core/services/i18n.service';
@@ -110,10 +110,6 @@ export class AppComponent implements OnDestroy {
   private readonly sub: Subscription;
 
   constructor(router: Router) {
-    effect(() => {
-      if (this.auth.isLoggedIn()) this.i18n.setLanguage('fr');
-    });
-
     this.sub = router.events
       .pipe(filter((e): e is NavigationEnd => e instanceof NavigationEnd))
       .subscribe((e) => (this.currentUrl = e.urlAfterRedirects));

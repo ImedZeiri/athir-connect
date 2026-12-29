@@ -2,6 +2,7 @@ import { Component, signal, inject, Input, Output, EventEmitter } from '@angular
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../core/services/auth.service';
+import { I18nService } from '../../core/services/i18n.service';
 
 @Component({
   selector: 'app-login-page',
@@ -20,25 +21,25 @@ import { AuthService } from '../../core/services/auth.service';
           <div class="brand-content">
             <img src="assets/logo.jpg" alt="ATHIR CONNECT" width="72" height="72">
             <p class="brand-name">ATHIR CONNECT</p>
-            <p class="tagline"><span class="rule" aria-hidden="true"></span>Apprendre. Se préparer. Aller plus loin.</p>
+            <p class="tagline"><span class="rule" aria-hidden="true"></span>{{ i18n.t('brand.tagline') }}</p>
           </div>
 
           @if (modal) {
           } @else {
-            <a class="back-home" routerLink="/">← Retour au site</a>
+            <a class="back-home" routerLink="/">← {{ i18n.t('login.back') }}</a>
           }
         </aside>
 
         <!-- Formulaire -->
         <section class="form-panel">
           <header class="form-head">
-            <h1>Connexion</h1>
-            <p>Connectez-vous à votre espace.</p>
+            <h1>{{ i18n.t('login.title') }}</h1>
+            <p>{{ i18n.t('login.subtitle') }}</p>
           </header>
 
           <form class="login-form" (ngSubmit)="submit()">
             <div class="field">
-              <label for="email">Adresse e-mail</label>
+              <label for="email">{{ i18n.t('login.email') }}</label>
               <input
                 id="email"
                 type="email"
@@ -51,7 +52,7 @@ import { AuthService } from '../../core/services/auth.service';
             </div>
 
             <div class="field">
-              <label for="password">Mot de passe</label>
+              <label for="password">{{ i18n.t('login.password') }}</label>
               <div class="password-wrap">
                 <input
                   id="password"
@@ -66,7 +67,7 @@ import { AuthService } from '../../core/services/auth.service';
                   type="button"
                   class="toggle-pwd"
                   (click)="showPwd.set(!showPwd())"
-                  [attr.aria-label]="showPwd() ? 'Masquer le mot de passe' : 'Afficher le mot de passe'"
+                  [attr.aria-label]="showPwd() ? i18n.t('login.hidePassword') : i18n.t('login.showPassword')"
                   [attr.aria-pressed]="showPwd()"
                 >
                   @if (showPwd()) {
@@ -87,9 +88,9 @@ import { AuthService } from '../../core/services/auth.service';
 
             <button class="btn-login" type="submit" [disabled]="loading()">
               @if (loading()) {
-                <span class="spinner" role="status" aria-label="Connexion en cours"></span>
+                <span class="spinner" role="status" [attr.aria-label]="i18n.t('login.loading')"></span>
               } @else {
-                Se connecter
+                {{ i18n.t('login.submit') }}
               }
             </button>
           </form>
@@ -457,6 +458,7 @@ export class LoginPageComponent {
   @Output() dismissed = new EventEmitter<void>();
   private readonly auth   = inject(AuthService);
   private readonly router = inject(Router);
+  readonly i18n = inject(I18nService);
 
   email    = '';
   password = '';

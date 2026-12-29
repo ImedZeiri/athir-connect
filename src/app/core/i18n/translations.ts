@@ -176,7 +176,17 @@ const fr = {
   'home.stats.students': 'participants accompagnés',
   'home.stats.languages': 'langues enseignées',
   'home.stats.countries': 'pays de destination',
-  'home.stats.satisfaction': 'de satisfaction'
+  'home.stats.satisfaction': 'de satisfaction',
+  'login.back': 'Retour au site', 'login.title': 'Connexion',
+  'login.subtitle': 'Connectez-vous à votre espace.', 'login.email': 'Adresse e-mail',
+  'login.password': 'Mot de passe', 'login.showPassword': 'Afficher le mot de passe',
+  'login.hidePassword': 'Masquer le mot de passe', 'login.loading': 'Connexion en cours',
+  'login.submit': 'Se connecter', 'login.error': 'Erreur de connexion',
+  'common.close': 'Fermer', 'common.messaging': 'Messagerie',
+  'wa.agent': 'Parler à un agent RH', 'wa.agentResponse': 'Réponse directe sur WhatsApp',
+  'wa.today': "Aujourd’hui", 'wa.typing': 'Écriture en cours', 'wa.suggestions': 'Suggestions',
+  'wa.placeholder': 'Écrivez votre message…', 'wa.message': 'Votre message', 'wa.send': 'Envoyer',
+  'wa.newMessage': 'nouveau message', 'wa.intro': "Que puis-je faire pour vous aujourd’hui ? Choisissez un sujet ou écrivez-moi 👇"
 } as const;
 
 type TranslationKey = keyof typeof fr;
@@ -321,7 +331,17 @@ const en: Record<TranslationKey, string> = {
   'home.stats.students': 'participants supported',
   'home.stats.languages': 'languages taught',
   'home.stats.countries': 'destination countries',
-  'home.stats.satisfaction': 'satisfaction rate'
+  'home.stats.satisfaction': 'satisfaction rate',
+  'login.back': 'Back to site', 'login.title': 'Log in',
+  'login.subtitle': 'Log in to your account.', 'login.email': 'Email address',
+  'login.password': 'Password', 'login.showPassword': 'Show password',
+  'login.hidePassword': 'Hide password', 'login.loading': 'Logging in',
+  'login.submit': 'Log in', 'login.error': 'Login error',
+  'common.close': 'Close', 'common.messaging': 'Messaging',
+  'wa.agent': 'Talk to an HR agent', 'wa.agentResponse': 'Direct reply on WhatsApp',
+  'wa.today': 'Today', 'wa.typing': 'Typing', 'wa.suggestions': 'Suggestions',
+  'wa.placeholder': 'Write your message…', 'wa.message': 'Your message', 'wa.send': 'Send',
+  'wa.newMessage': 'new message', 'wa.intro': 'How can I help? Choose a topic or write to me 👇'
 };
 
 const de: Record<TranslationKey, string> = {
@@ -470,7 +490,17 @@ const de: Record<TranslationKey, string> = {
   'home.stats.students': 'begleitete Teilnehmer',
   'home.stats.languages': 'unterrichtete Sprachen',
   'home.stats.countries': 'Zieländer',
-  'home.stats.satisfaction': 'Zufriedenheit'
+  'home.stats.satisfaction': 'Zufriedenheit',
+  'login.back': 'Zurück zur Website', 'login.title': 'Anmelden',
+  'login.subtitle': 'Melden Sie sich in Ihrem Bereich an.', 'login.email': 'E-Mail-Adresse',
+  'login.password': 'Passwort', 'login.showPassword': 'Passwort anzeigen',
+  'login.hidePassword': 'Passwort ausblenden', 'login.loading': 'Anmeldung läuft',
+  'login.submit': 'Anmelden', 'login.error': 'Anmeldefehler',
+  'common.close': 'Schließen', 'common.messaging': 'Nachrichten',
+  'wa.agent': 'Mit einem HR-Berater sprechen', 'wa.agentResponse': 'Direkte Antwort über WhatsApp',
+  'wa.today': 'Heute', 'wa.typing': 'Schreibt', 'wa.suggestions': 'Vorschläge',
+  'wa.placeholder': 'Ihre Nachricht…', 'wa.message': 'Ihre Nachricht', 'wa.send': 'Senden',
+  'wa.newMessage': 'neue Nachricht', 'wa.intro': 'Wie kann ich helfen? Wählen Sie ein Thema oder schreiben Sie mir 👇'
 };
 
 const ar: Record<TranslationKey, string> = {
@@ -624,7 +654,17 @@ const ar: Record<TranslationKey, string> = {
   'home.stats.students': 'مشارك تمت مرافقتهم',
   'home.stats.languages': 'لغات تُدرّس',
   'home.stats.countries': 'دولة وجهة',
-  'home.stats.satisfaction': 'نسبة رضا'
+  'home.stats.satisfaction': 'نسبة رضا',
+  'login.back': 'العودة إلى الموقع', 'login.title': 'تسجيل الدخول',
+  'login.subtitle': 'سجّل الدخول إلى مساحتك.', 'login.email': 'البريد الإلكتروني',
+  'login.password': 'كلمة المرور', 'login.showPassword': 'إظهار كلمة المرور',
+  'login.hidePassword': 'إخفاء كلمة المرور', 'login.loading': 'جارٍ تسجيل الدخول',
+  'login.submit': 'تسجيل الدخول', 'login.error': 'خطأ في تسجيل الدخول',
+  'common.close': 'إغلاق', 'common.messaging': 'الرسائل',
+  'wa.agent': 'التحدث مع مستشار الموارد البشرية', 'wa.agentResponse': 'رد مباشر عبر واتساب',
+  'wa.today': 'اليوم', 'wa.typing': 'يكتب الآن', 'wa.suggestions': 'اقتراحات',
+  'wa.placeholder': 'اكتب رسالتك…', 'wa.message': 'رسالتك', 'wa.send': 'إرسال',
+  'wa.newMessage': 'رسالة جديدة', 'wa.intro': 'كيف يمكنني مساعدتك؟ اختر موضوعاً أو اكتب لي 👇'
 };
 
 export const TRANSLATIONS: Record<LanguageCode, Record<TranslationKey, string>> = {

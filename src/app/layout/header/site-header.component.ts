@@ -668,7 +668,7 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
   private readonly zone = inject(NgZone);
 
   /** Faux pendant le rendu serveur et l'hydratation : la session n'y est pas fiable. */
-  private readonly clientReady = signal(false);
+  readonly clientReady = signal(false);
 
   menuOpen = false;
   userMenuOpen = false;

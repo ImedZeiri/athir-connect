@@ -17,7 +17,7 @@
       class="chat-aside"
       [class.is-collapsed]="!chatExpanded"
       [class.is-wide]="chatExpanded && chatWide"
-      aria-label="Messagerie"
+      [attr.aria-label]="i18n.t('common.messaging')"
     >
       <app-chat
         [expanded]="chatExpanded"
