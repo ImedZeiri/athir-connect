@@ -179,6 +179,12 @@ const DEMO_GUESTS: never[] = [];
         </p>
       }
 
+      @if (joined() && roomError()) {
+        <p class="error" role="status">
+          <span>{{ roomError() }}</span>
+        </p>
+      }
+
       @if (!joined()) {
         <section class="lobby" aria-label="Préparation avant d’entrer">
           <div class="lobby-inner">
@@ -3520,6 +3526,8 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
   readonly removal = signal<Participant | null>(null);
 
   readonly joined = signal(false);
+  readonly roomStatus = this.roomSync.connectionStatus;
+  readonly roomError = this.roomSync.connectionError;
   readonly cameraStream = signal<MediaStream | null>(null);
   readonly micStream = signal<MediaStream | null>(null);
   readonly screenStream = signal<MediaStream | null>(null);
@@ -3960,6 +3968,7 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
   }
 
   join(): void {
+    if (this.joined()) return;
     if (this.startFullscreen() && !document.fullscreenElement)
       void this.toggleFullscreen();
     this.joined.set(true);

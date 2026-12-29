@@ -27,6 +27,7 @@ export interface RoomMessage {
 export interface RecordingOffer { from: string; name: string; size: number; type: string; }
 
 export type ModerationEvent = { action: 'disable-mic' | 'disable-camera' | 'lower-hand' | 'remove' };
+export type RoomConnectionStatus = 'idle' | 'connecting' | 'connected' | 'disconnected' | 'error';
 
 const ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
@@ -46,6 +47,8 @@ export class RoomSyncService {
   private readonly auth = inject(AuthService);
   private socket: Socket | null = null;
   private mySocketId = '';
+  private intentionalDisconnect = false;
+  private readonly pendingIce = new Map<string, RTCIceCandidateInit[]>();
 
   private readonly peers = new Map<string, PeerEntry>();
 
@@ -56,6 +59,8 @@ export class RoomSyncService {
   readonly remoteScreenStream = signal<MediaStream | null>(null);
   /** Image (data URL) du tableau blanc partagé par un autre participant. */
   readonly sharedBoard = signal<string | null>(null);
+  readonly connectionStatus = signal<RoomConnectionStatus>('idle');
+  readonly connectionError = signal<string | null>(null);
 
   private localStreams: MediaStream[] = [];
   private localState: Record<string, unknown> = {};
@@ -68,25 +73,59 @@ export class RoomSyncService {
 
   connect(meetingId: string, cameraOn: boolean, micOn: boolean): void {
     this.disconnect();
+    this.intentionalDisconnect = false;
     const token = this.auth.getToken();
     this.localState = { cameraOn, micOn };
+    this.connectionStatus.set('connecting');
+    this.connectionError.set(null);
 
     this.socket = io('https://athir-api.vercel.app/room', {
       auth: { token },
-      transports: ['websocket'],
+      // Autorise le fallback HTTP si WebSocket est bloqué par le réseau/proxy.
+      transports: ['polling', 'websocket'],
+      reconnection: true,
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 1000,
+      timeout: 10000,
     });
 
     this.socket.on('connect', () => {
       this.mySocketId = this.socket!.id!;
+      this.connectionStatus.set('connecting');
       this.socket!.emit('room:join', { meetingId, ...this.localState });
+    });
+
+    this.socket.on('connect_error', (error) => {
+      console.error('[Room] connection error', error);
+      this.connectionStatus.set('error');
+      this.connectionError.set('Impossible de se connecter à la réunion.');
+    });
+
+    this.socket.on('disconnect', (reason) => {
+      if (this.intentionalDisconnect) return;
+      this.connectionStatus.set('disconnected');
+      this.connectionError.set('Connexion interrompue, reconnexion en cours…');
+      this.peers.forEach((_, id) => this.closePeer(id));
+      this.participants.set([]);
+      this.mySocketId = '';
+      console.warn('[Room] disconnected', reason);
     });
 
     // Les offres partent de onnegotiationneeded, dès qu'un côté a une piste à envoyer.
     this.socket.on('room:state', ({ participants }: { participants: RemoteParticipant[] }) => {
       const others = participants.filter(p => p.socketId !== this.mySocketId);
       this.participants.set(others);
+      this.connectionStatus.set('connected');
+      this.connectionError.set(null);
       others.forEach(p => this.getOrCreatePeer(p.socketId, true));
       this.refreshStreams();
+    });
+
+    this.socket.on('room:denied', () => {
+      this.connectionStatus.set('error');
+      this.connectionError.set('Accès refusé à cette réunion.');
+      this.intentionalDisconnect = true;
+      this.socket?.disconnect();
     });
 
     this.socket.on('participant:joined', (p: RemoteParticipant) => {
@@ -147,6 +186,7 @@ export class RoomSyncService {
       try {
         // Le rollback du pair « polite » est implicite
         await pc.setRemoteDescription(new RTCSessionDescription(offer));
+        await this.flushIceCandidates(fromSocketId, pc);
         // Ajouter nos pistes avant de créer l'answer pour qu'elles soient dans la SDP
         this.addLocalTracksToPeer(pc);
         const answer = await pc.createAnswer();
@@ -163,6 +203,7 @@ export class RoomSyncService {
       if (entry.pc.signalingState === 'have-local-offer') {
         try {
           await entry.pc.setRemoteDescription(new RTCSessionDescription(answer));
+          await this.flushIceCandidates(fromSocketId, entry.pc);
         } catch (e) {
           console.error('[WebRTC] answer error', e);
         }
@@ -173,6 +214,14 @@ export class RoomSyncService {
       const entry = this.peers.get(fromSocketId);
       if (!entry) return;
       try {
+        if (!entry.pc.remoteDescription) {
+          if (candidate) {
+            const pending = this.pendingIce.get(fromSocketId) ?? [];
+            pending.push(candidate);
+            this.pendingIce.set(fromSocketId, pending);
+          }
+          return;
+        }
         await entry.pc.addIceCandidate(candidate ? new RTCIceCandidate(candidate) : undefined);
       } catch (e) {
         if (!entry.ignoreOffer) console.error('[WebRTC] ICE error', e);
@@ -243,6 +292,7 @@ export class RoomSyncService {
   get myId(): string { return this.mySocketId; }
 
   disconnect(): void {
+    this.intentionalDisconnect = true;
     this.peers.forEach((_, id) => this.closePeer(id));
     this.socket?.disconnect();
     this.socket = null;
@@ -257,6 +307,9 @@ export class RoomSyncService {
     this.localState = {};
     this.sharedFile = null;
     this.declineRecording();
+    this.pendingIce.clear();
+    this.connectionStatus.set('idle');
+    this.connectionError.set(null);
   }
 
   // ── Privé ────────────────────────────────────────────────────────────────
@@ -404,6 +457,15 @@ export class RoomSyncService {
   private closePeer(socketId: string): void {
     const entry = this.peers.get(socketId);
     if (entry) { entry.pc.close(); this.peers.delete(socketId); }
+    this.pendingIce.delete(socketId);
     this.refreshStreams();
+  }
+
+  private async flushIceCandidates(socketId: string, pc: RTCPeerConnection): Promise<void> {
+    const pending = this.pendingIce.get(socketId) ?? [];
+    this.pendingIce.delete(socketId);
+    for (const candidate of pending) {
+      await pc.addIceCandidate(new RTCIceCandidate(candidate));
+    }
   }
 }
