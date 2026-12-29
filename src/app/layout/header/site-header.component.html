@@ -462,7 +462,7 @@
                     <strong>{{ item.title }}</strong>
                     <p>{{ item.message }}</p>
                     <small>{{ item.createdAt | date:'short' }}</small>
-                    @if (item.whatsappUrl && !item.whatsappSent) {
+                    @if (role === 'manager' && item.whatsappUrl && !item.whatsappSent) {
                       <a [href]="item.whatsappUrl" target="_blank" rel="noopener" (click)="$event.stopPropagation()">Préparer WhatsApp</a>
                     }
                   </article>

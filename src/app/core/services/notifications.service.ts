@@ -6,7 +6,7 @@ const API = 'https://athir-api.vercel.app/api/notifications';
 
 export interface AppNotification {
   id: number;
-  kind: 'payment_paid' | 'payment_failed';
+  kind: 'payment_paid' | 'payment_failed' | 'meeting_started';
   title: string;
   message: string;
   whatsappUrl: string | null;
