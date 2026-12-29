@@ -1,17 +1,20 @@
-import { Component } from '@angular/core';
+import { isPlatformBrowser } from '@angular/common';
+import { Component, PLATFORM_ID, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { I18nService } from '../../core/services/i18n.service';
+import { HomeContentService } from '../../core/services/home.service';
+import { DEFAULT_IMG, ImgFallbackDirective } from '../../shared/directives/img-fallback.directive';
 
 @Component({
   selector: 'app-about-page',
   standalone: true,
-  imports: [RouterLink],
+  imports: [RouterLink, ImgFallbackDirective],
   template: `
     <div class="about-hero">
       <div class="about-hero-bg" aria-hidden="true">
-        <img
+        <img appImgFallback
           class="about-hero-img"
-          [src]="heroImage"
+          [src]="heroImage()"
           alt=""
           fetchpriority="high"
           decoding="async"
@@ -250,8 +253,18 @@ export class AboutPageComponent {
   readonly values = [1, 2, 3];
 
   /* Même image que le hero de l'accueil */
-  readonly heroImage =
-    'https://images.unsplash.com/photo-1541339907198-e08756dedf3f?w=1920&q=80&auto=format&fit=crop';
+  readonly heroImage = signal(DEFAULT_IMG);
 
-  constructor(readonly i18n: I18nService) {}
+  private readonly homeContent = inject(HomeContentService);
+  private readonly platformId = inject(PLATFORM_ID);
+
+  constructor(readonly i18n: I18nService) {
+    if (isPlatformBrowser(this.platformId)) {
+      this.homeContent.load().subscribe({
+        next: (content) => {
+          this.heroImage.set(content.media.find((item) => item.section === 'hero')?.url ?? DEFAULT_IMG);
+        },
+      });
+    }
+  }
 }

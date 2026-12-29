@@ -17,7 +17,7 @@ import { ServiceGridComponent } from '../../shared/components/service-grid.compo
       </div>
       <div class="services-orbit" aria-hidden="true">
         <span class="orbit-ring"></span><span class="orbit-ring orbit-ring-inner"></span>
-        <span class="orbit-core">A<span>.</span></span>
+        <span class="orbit-core"><img src="assets/logo.jpg" alt=""></span>
         <span class="orbit-caption">ÉTUDES · LANGUES · MOBILITÉ</span>
       </div>
     </section>

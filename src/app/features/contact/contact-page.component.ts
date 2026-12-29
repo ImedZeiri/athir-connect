@@ -13,7 +13,10 @@ import { InquiryFormComponent } from '../../shared/components/inquiry-form.compo
         <h1>{{ i18n.t('contact.heading.title') }}</h1>
         <p class="lead">{{ i18n.t('contact.heading.body') }}</p>
       </div>
-      <div class="contact-seal" aria-hidden="true"><span>ATHIR</span><i>✳</i><span>CONNECT</span></div>
+      <div class="contact-seal" aria-hidden="true">
+        <img src="assets/logo.jpg" alt="">
+        <span>ATHIR CONNECT</span>
+      </div>
     </section>
 
     <section class="contact-content page-shell section-pad">
