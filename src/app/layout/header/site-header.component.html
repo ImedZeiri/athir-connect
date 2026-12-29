@@ -432,6 +432,47 @@
             </div>
           }
 
+          <div class="notification-menu-wrap">
+            <button
+              type="button"
+              class="notification-toggle"
+              [attr.aria-expanded]="notificationsOpen"
+              aria-label="Notifications"
+              (click)="toggleNotifications()"
+            >
+              <svg class="notification-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M18 9a6 6 0 0 0-12 0c0 6.5-2.5 7-2.5 9h17c0-2-2.5-2.5-2.5-9Z" />
+                <path d="M9.5 21h5" />
+                <path d="M3.5 9.5a8 8 0 0 1 1.25-4.3M20.5 9.5a8 8 0 0 0-1.25-4.3" />
+              </svg>
+              @if (notifications.unreadCount() > 0) {
+                <b class="notification-count">{{ notifications.unreadCount() }}</b>
+              }
+            </button>
+            @if (notificationsOpen) {
+              <div class="notification-menu" role="region" aria-label="Notifications">
+                <div class="notification-head">
+                  <strong>Notifications</strong>
+                  @if (notifications.unreadCount() > 0) {
+                    <button type="button" (click)="notifications.markAllRead()">Tout marquer lu</button>
+                  }
+                </div>
+                @for (item of notifications.items(); track item.id) {
+                  <article class="notification-item" [class.unread]="!item.readAt" (click)="readNotification(item.id)">
+                    <strong>{{ item.title }}</strong>
+                    <p>{{ item.message }}</p>
+                    <small>{{ item.createdAt | date:'short' }}</small>
+                    @if (item.whatsappUrl && !item.whatsappSent) {
+                      <a [href]="item.whatsappUrl" target="_blank" rel="noopener" (click)="$event.stopPropagation()">Préparer WhatsApp</a>
+                    }
+                  </article>
+                } @empty {
+                  <p class="notification-empty">Aucune notification.</p>
+                }
+              </div>
+            }
+          </div>
+
           <div class="user-menu">
             <button
               #userToggle

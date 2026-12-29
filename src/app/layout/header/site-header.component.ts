@@ -18,7 +18,7 @@ import {
   Output,
   ViewChild
 } from '@angular/core';
-import { isPlatformBrowser } from '@angular/common';
+import { DatePipe, isPlatformBrowser } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { NavigationCancel, NavigationEnd, NavigationError, NavigationStart, Router, RouterLink } from '@angular/router';
 import { filter, finalize, Subscription } from 'rxjs';
@@ -27,6 +27,7 @@ import { UserRole, AuthService } from '../../core/services/auth.service';
 import { LoginModalService } from '../../core/services/login-modal.service';
 import { MeetingModalService } from '../../core/services/meeting-modal.service';
 import { MeetingCreateError, MeetingsService, RecurrenceCycle } from '../../core/services/meetings.service';
+import { NotificationsService } from '../../core/services/notifications.service';
 
 interface HeaderLink {
   key: string;
@@ -581,7 +582,7 @@ const ROLE_CTA: Record<UserRole, HeaderLink> = {
 @Component({
   selector: 'app-site-header',
   standalone: true,
-  imports: [RouterLink, FormsModule],
+  imports: [RouterLink, FormsModule, DatePipe],
   templateUrl: './site-header.component.html',
   styleUrls: ['./site-header.component.scss']
 })
@@ -593,6 +594,7 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
   private readonly loginModal = inject(LoginModalService);
   private readonly meetingModal = inject(MeetingModalService);
   private readonly meetings = inject(MeetingsService);
+  readonly notifications = inject(NotificationsService);
 
   @Input() copy: Record<string, string> = {};
   @Input() language = 'fr';
@@ -650,6 +652,7 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
 
   menuOpen = false;
   userMenuOpen = false;
+  notificationsOpen = false;
   languageMenuOpen = false;
   isScrolled = typeof window !== 'undefined' && window.scrollY > 80;
 
@@ -731,6 +734,7 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
     // jamais pendant le rendu serveur ; hors zone pour ne pas bloquer l'hydratation
     if (!this.isBrowser) return;
     if (this.isLoggedIn) this.syncAccount(true);
+    if (this.isLoggedIn) this.notifications.load();
     this.zone.runOutsideAngular(() => {
       this.refreshTimer = setInterval(() => this.zone.run(() => this.refreshIfVisible()), 30_000);
     });
@@ -751,8 +755,10 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
   @HostListener('window:focus')
   @HostListener('document:visibilitychange')
   refreshIfVisible(): void {
-    if (document.visibilityState === 'visible' && this.isLoggedIn && Date.now() - this.lastRefresh > 5000)
+    if (document.visibilityState === 'visible' && this.isLoggedIn && Date.now() - this.lastRefresh > 5000) {
       this.syncAccount();
+      this.notifications.load();
+    }
   }
 
   private syncAccount(showLoader = false): void {
@@ -930,12 +936,16 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
   toggleMenu(): void {
     this.menuOpen = !this.menuOpen;
     this.closeLanguageMenu();
-    if (this.menuOpen) this.userMenuOpen = false;
+    if (this.menuOpen) {
+      this.userMenuOpen = false;
+      this.notificationsOpen = false;
+    }
   }
 
   closeMenu(restoreFocus = false): void {
     this.menuOpen = false;
     this.userMenuOpen = false;
+    this.notificationsOpen = false;
     this.closeLanguageMenu();
     if (restoreFocus) this.menuToggle?.nativeElement.focus();
   }
@@ -947,6 +957,7 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
     }
     this.languageMenuOpen = true;
     this.userMenuOpen = false;
+    this.notificationsOpen = false;
     this.focusSelectedLanguageOption();
   }
 
@@ -1006,6 +1017,7 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
   toggleUserMenu(): void {
     this.closeLanguageMenu();
     this.userMenuOpen = !this.userMenuOpen;
+    if (this.userMenuOpen) this.notificationsOpen = false;
   }
 
   closeUserMenu(restoreFocus = false): void {
@@ -1034,10 +1046,14 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
     if (this.userMenuOpen) {
       event.preventDefault();
       this.closeUserMenu(true);
+    } else if (this.notificationsOpen) {
+      event.preventDefault();
+      this.notificationsOpen = false;
     } else if (this.menuOpen) {
       event.preventDefault();
       this.closeMenu(true);
     }
+
   }
 
   @HostListener('document:click', ['$event'])
@@ -1057,6 +1073,11 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
     if (this.userMenuOpen) {
       const menu = host.querySelector('.user-menu');
       if (menu && target && !menu.contains(target)) this.userMenuOpen = false;
+    }
+
+    if (this.notificationsOpen) {
+      const panel = host.querySelector('.notification-menu-wrap');
+      if (panel && target && !panel.contains(target)) this.notificationsOpen = false;
     }
 
     if (this.joinModalOpen || this.createMenuOpen) {
@@ -1106,6 +1127,16 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
   logout(): void {
     this.closeMenu();
     this.auth.logout();
+    this.notifications.load();
+  }
+
+  toggleNotifications(): void {
+    this.notificationsOpen = !this.notificationsOpen;
+    if (this.notificationsOpen) this.notifications.load();
+  }
+
+  readNotification(id: number): void {
+    this.notifications.markRead(id);
   }
 
   // ---------- Modale "Rejoindre la réunion" ----------
