@@ -39,8 +39,8 @@ export class AuthService {
   login(email: string, password: string): Observable<LoginResponse> {
     return this.http.post<LoginResponse>(`${API}/auth/login`, { email, password }).pipe(
       tap(res => {
-        sessionStorage.setItem(TOKEN_KEY, res.access_token);
-        sessionStorage.setItem(STORAGE_KEY, JSON.stringify(res.user));
+        localStorage.setItem(TOKEN_KEY, res.access_token);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(res.user));
         this._hasToken.set(true);
         this._user.set(res.user);
       }),
@@ -53,6 +53,11 @@ export class AuthService {
   logout(): void {
     this._user.set(null);
     this._hasToken.set(false);
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(TOKEN_KEY);
+    }
+    // Nettoie aussi les anciennes sessions stockées par la version précédente.
     if (typeof sessionStorage !== 'undefined') {
       sessionStorage.removeItem(STORAGE_KEY);
       sessionStorage.removeItem(TOKEN_KEY);
@@ -78,7 +83,7 @@ export class AuthService {
         const next: AuthUser = { id, name, email, role, avatar };
         const previous = this._user();
         if (JSON.stringify(previous) !== JSON.stringify(next)) {
-          sessionStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
           this._user.set(next);
         }
         return !!previous && previous.role !== role;
@@ -92,9 +97,18 @@ export class AuthService {
   }
 
   getToken(): string | null {
-    if (typeof sessionStorage === 'undefined') return null;
+    if (typeof localStorage === 'undefined') return null;
     try {
-      return sessionStorage.getItem(TOKEN_KEY);
+      // Le fallback permet aux utilisateurs déjà connectés avant la mise à jour
+      // de rester connectés et de migrer naturellement vers localStorage.
+      const token = localStorage.getItem(TOKEN_KEY);
+      if (token) return token;
+      if (typeof sessionStorage !== 'undefined') {
+        const legacyToken = sessionStorage.getItem(TOKEN_KEY);
+        if (legacyToken) localStorage.setItem(TOKEN_KEY, legacyToken);
+        return legacyToken;
+      }
+      return null;
     } catch {
       return null;
     }
@@ -105,14 +119,15 @@ export class AuthService {
   }
 
   private loadUser(): AuthUser | null {
-    if (typeof sessionStorage === 'undefined') return null;
+    if (typeof localStorage === 'undefined') return null;
     try {
-      const raw = sessionStorage.getItem(STORAGE_KEY);
+      const raw = localStorage.getItem(STORAGE_KEY)
+        ?? (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(STORAGE_KEY) : null);
       if (!raw) return null;
       const user = JSON.parse(raw) as AuthUser;
-      return user && typeof user.id === 'number' && typeof user.role === 'string'
-        ? user
-        : null;
+      if (!user || typeof user.id !== 'number' || typeof user.role !== 'string') return null;
+      localStorage.setItem(STORAGE_KEY, raw);
+      return user;
     } catch {
       return null;
     }

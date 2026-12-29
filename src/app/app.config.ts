@@ -5,7 +5,9 @@ import { routes } from './app.routes';
 import { provideClientHydration } from '@angular/platform-browser';
 
 const jwtInterceptor: HttpInterceptorFn = (req, next) => {
-  const token = sessionStorage.getItem('athir_token');
+  const token = typeof localStorage !== 'undefined'
+    ? localStorage.getItem('athir_token')
+    : null;
   if (token) {
     req = req.clone({ setHeaders: { Authorization: `Bearer ${token}` } });
   }
