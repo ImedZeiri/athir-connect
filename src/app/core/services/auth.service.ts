@@ -36,10 +36,6 @@ export class AuthService {
   readonly isLoggedIn  = computed(() => this._user() !== null || this._hasToken());
   readonly role        = computed(() => this._user()?.role ?? null);
 
-  constructor() {
-    this.listenToOtherWindows();
-  }
-
   login(email: string, password: string): Observable<LoginResponse> {
     return this.http.post<LoginResponse>(`${API}/auth/login`, { email, password }).pipe(
       tap(res => {
@@ -61,7 +57,11 @@ export class AuthService {
       localStorage.removeItem(STORAGE_KEY);
       localStorage.removeItem(TOKEN_KEY);
     }
-    this.clearLegacySession();
+    // Nettoie aussi les anciennes sessions stockées par la version précédente.
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.removeItem(STORAGE_KEY);
+      sessionStorage.removeItem(TOKEN_KEY);
+    }
     this.router.navigate(['/']);
   }
 
@@ -112,32 +112,6 @@ export class AuthService {
     } catch {
       return null;
     }
-  }
-
-  /** Répercute une connexion ou une déconnexion faite dans une autre fenêtre. */
-  private listenToOtherWindows(): void {
-    if (typeof window === 'undefined') return;
-
-    window.addEventListener('storage', (e) => {
-      if (e.key !== null && e.key !== TOKEN_KEY && e.key !== STORAGE_KEY) return;
-
-      const loggedOut = localStorage.getItem(TOKEN_KEY) === null;
-      // évite qu'un ancien token de sessionStorage reconnecte cette fenêtre
-      if (loggedOut) this.clearLegacySession();
-
-      const wasLoggedIn = this.isLoggedIn();
-      this._hasToken.set(!loggedOut);
-      this._user.set(loggedOut ? null : this.loadUser());
-
-      if (loggedOut && wasLoggedIn) void this.router.navigate(['/']);
-    });
-  }
-
-  /** Nettoie les sessions stockées par la version précédente. */
-  private clearLegacySession(): void {
-    if (typeof sessionStorage === 'undefined') return;
-    sessionStorage.removeItem(STORAGE_KEY);
-    sessionStorage.removeItem(TOKEN_KEY);
   }
 
   private loadToken(): string | null {
