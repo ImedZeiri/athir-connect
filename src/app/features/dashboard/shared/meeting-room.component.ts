@@ -3752,14 +3752,20 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     context: AudioContext;
     destination: MediaStreamAudioDestinationNode;
     mic?: MediaStreamAudioSourceNode;
+    remotes: Map<string, { stream: MediaStream; source: MediaStreamAudioSourceNode }>;
   };
-  private readonly recVideos = new Map<'screen' | 'camera', HTMLVideoElement>();
+  private readonly recVideos = new Map<string, HTMLVideoElement>();
+  private recordingBoardImage?: HTMLImageElement;
   private recStartedAt = 0;
   /** Branche / débranche le micro dans l’enregistrement en cours, sans l’interrompre. */
   private moderationTimer?: ReturnType<typeof setInterval>;
   private readonly recMicSync = effect(() => {
     const mic = this.micStream();
-    untracked(() => this.syncRecordingMic(mic));
+    const remotes = this.remoteStreams();
+    untracked(() => {
+      this.syncRecordingMic(mic);
+      this.syncRecordingRemotes(remotes);
+    });
   });
 
   get myName(): string {
@@ -4269,6 +4275,7 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
       this.recAudio = {
         context: audioContext,
         destination: audioContext.createMediaStreamDestination(),
+        remotes: new Map(),
       };
       // Source silencieuse permanente : la piste audio produit des données dès la première seconde,
       // même sans micro, ce qui évite que le muxer attende l’audio avant d’écrire le début du fichier.
@@ -4413,8 +4420,31 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     }
   }
 
+  /** Ajoute les pistes audio reçues des autres participants au mixage enregistré. */
+  private syncRecordingRemotes(remotes: Map<string, MediaStream>): void {
+    const rec = this.recAudio;
+    if (!rec) return;
+
+    for (const [id, entry] of rec.remotes) {
+      if (remotes.get(id) !== entry.stream) {
+        entry.source.disconnect();
+        rec.remotes.delete(id);
+      }
+    }
+    for (const [id, stream] of remotes) {
+      if (!stream.getAudioTracks().length || rec.remotes.has(id)) continue;
+      try {
+        const source = rec.context.createMediaStreamSource(stream);
+        source.connect(rec.destination);
+        rec.remotes.set(id, { stream, source });
+      } catch {
+        // Le participant peut quitter exactement pendant la création de la source.
+      }
+    }
+  }
+
   private recordingVideo(
-    kind: 'screen' | 'camera',
+    kind: string,
     stream: MediaStream,
   ): HTMLVideoElement {
     let video = this.recVideos.get(kind);
@@ -4440,12 +4470,23 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     ctx.fillRect(0, 0, w, h);
 
     const people = this.participants();
-    const screen = this.screenStream();
+    const screen = this.screenStream() ?? this.liveRemoteScreen();
     const pinned = people.find((p) => p.id === this.pinnedId());
     const gap = 8;
     const side = 210;
 
-    if (screen) {
+    const boardCanvas = this.whiteboardOpen()
+      ? this.host.nativeElement.querySelector('app-whiteboard canvas') as HTMLCanvasElement | null
+      : null;
+    const boardImage = this.sharedBoard();
+
+    if (boardCanvas) {
+      this.drawCanvasFit(ctx, boardCanvas, gap, gap, w - side - gap * 3, h - gap * 2);
+      this.drawTileColumn(ctx, people, w - side - gap, gap, side, h - gap * 2, gap);
+    } else if (boardImage && !screen) {
+      this.drawImageFit(ctx, this.recordingBoard(boardImage), gap, gap, w - side - gap * 3, h - gap * 2);
+      this.drawTileColumn(ctx, people, w - side - gap, gap, side, h - gap * 2, gap);
+    } else if (screen) {
       // Partage d’écran à gauche, participants en colonne à droite.
       this.drawVideoFit(
         ctx,
@@ -4549,6 +4590,45 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     ctx.drawImage(video, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
   }
 
+  private drawCanvasFit(
+    ctx: CanvasRenderingContext2D,
+    source: HTMLCanvasElement,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+  ): void {
+    if (!source.width || !source.height) return;
+    const scale = Math.min(w / source.width, h / source.height);
+    const dw = source.width * scale;
+    const dh = source.height * scale;
+    ctx.drawImage(source, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+  }
+
+  private recordingBoard(src: string): HTMLImageElement {
+    if (!this.recordingBoardImage || this.recordingBoardImage.src !== src) {
+      const image = new Image();
+      image.src = src;
+      this.recordingBoardImage = image;
+    }
+    return this.recordingBoardImage;
+  }
+
+  private drawImageFit(
+    ctx: CanvasRenderingContext2D,
+    image: HTMLImageElement,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+  ): void {
+    if (!image.complete || !image.naturalWidth || !image.naturalHeight) return;
+    const scale = Math.min(w / image.naturalWidth, h / image.naturalHeight);
+    const dw = image.naturalWidth * scale;
+    const dh = image.naturalHeight * scale;
+    ctx.drawImage(image, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+  }
+
   /** Une tuile de participant, identique à l’écran : caméra locale, sinon avatar + nom + état du micro. */
   private drawTile(
     ctx: CanvasRenderingContext2D,
@@ -4558,7 +4638,9 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     w: number,
     h: number,
   ): void {
-    const camera = p.isLocal ? this.cameraStream() : null;
+    const camera = p.isLocal
+      ? this.cameraStream()
+      : (p.cameraOn ? this.remoteStreams().get(p.id) ?? null : null);
     const speaking = p.isLocal && this.micLevel() > 12;
     const small = h < 150;
 
@@ -4569,7 +4651,7 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     ctx.fill();
     ctx.clip();
 
-    const video = camera ? this.recordingVideo('camera', camera) : null;
+    const video = camera ? this.recordingVideo(p.isLocal ? 'camera' : `camera:${p.id}`, camera) : null;
     if (video && video.readyState >= 2 && video.videoWidth) {
       // Remplit la tuile (rognage centré), sans effet miroir : c’est l’image que voient les autres.
       const scale = Math.max(w / video.videoWidth, h / video.videoHeight);
@@ -4678,6 +4760,7 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
   private releaseRecordingResources(): void {
     this.stopRecordingTicker();
     this.recAudio?.mic?.disconnect();
+    this.recAudio?.remotes.forEach(({ source }) => source.disconnect());
     void this.recAudio?.context.close().catch(() => undefined);
     this.recAudio = undefined;
     this.recVideos.forEach((video) => {
@@ -4685,6 +4768,7 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
       video.srcObject = null;
     });
     this.recVideos.clear();
+    this.recordingBoardImage = undefined;
   }
 
   inviteRows() {
