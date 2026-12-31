@@ -13,6 +13,7 @@ import {
   signal,
   ViewChild
 } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
@@ -1840,7 +1841,25 @@ export class ChatComponent implements OnInit, AfterViewChecked, OnDestroy {
         }));
       }
       this.upsert(conversationId, list.map(m => this.toMessage(m)));
-    } catch {
+    } catch (error) {
+      // Une base réinitialisée peut laisser un ancien UUID dans un onglet ouvert.
+      // On retire cette conversation obsolète et on sélectionne le canal disponible.
+      if (error instanceof HttpErrorResponse && error.status === 404) {
+        this.api.conversations.update(list => list.filter(c => c.id !== conversationId));
+        this.messages.update(all => {
+          const { [conversationId]: _removed, ...rest } = all;
+          return rest;
+        });
+        this.loaded.delete(conversationId);
+        if (this.activeConversationId === conversationId) {
+          this.activeConversationId = '';
+          queueMicrotask(() => {
+            const next = this.conversations[0];
+            if (next) this.selectConversation(next.id);
+          });
+        }
+        return;
+      }
       this.errorMessage = 'Impossible de charger les messages.';
     }
   }
