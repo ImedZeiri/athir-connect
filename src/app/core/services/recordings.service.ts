@@ -14,7 +14,7 @@ export interface Recording {
   meetingId?: string;
 }
 
-const API = 'https://athir-api.vercel.app/api';
+const API = 'http://189.49.91.92/api';
 const PART_SIZE = 8 * 1024 * 1024; // S3 exige au moins 5 Mio, sauf pour la dernière partie
 
 @Injectable({ providedIn: 'root' })

@@ -50,8 +50,8 @@ export interface SchoolClass {
 }
 export type ClassPayload = Omit<SchoolClass, 'id' | 'createdAt' | 'createdBy' | 'updatedBy' | 'updatedAt'> & { memberIds?: number[] };
 
-const API = 'https://athir-api.vercel.app/api/users';
-const CLASSES_API = 'https://athir-api.vercel.app/api/classes';
+const API = 'http://189.49.91.92/api/users';
+const CLASSES_API = 'http://189.49.91.92/api/classes';
 
 @Injectable({ providedIn: 'root' })
 export class AccountsService {

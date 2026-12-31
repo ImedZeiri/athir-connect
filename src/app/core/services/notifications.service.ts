@@ -2,7 +2,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { AuthService } from './auth.service';
 
-const API = 'https://athir-api.vercel.app/api/notifications';
+const API = 'http://189.49.91.92/api/notifications';
 
 export interface AppNotification {
   id: number;

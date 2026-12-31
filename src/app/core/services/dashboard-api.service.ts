@@ -3,7 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable, catchError, map, of } from 'rxjs';
 
 /** À VÉRIFIER avec vos contrôleurs NestJS : préfixe et chemins sont supposés. */
-const API = 'https://athir-api.vercel.app/api'; // en dev sans proxy : 'http://localhost:3000/api'
+const API = 'http://189.49.91.92/api'; // en dev sans proxy : 'http://localhost:3000/api'
 const URLS = {
   nextClass: '/meetings/next',
   classes: '/classes',

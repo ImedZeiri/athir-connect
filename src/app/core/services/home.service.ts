@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 
-const API = 'https://athir-api.vercel.app/api/home';
+const API = 'http://189.49.91.92/api/home';
 
 export interface HomeContent {
   media: {

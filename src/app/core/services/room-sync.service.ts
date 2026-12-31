@@ -79,7 +79,7 @@ export class RoomSyncService {
     this.connectionStatus.set('connecting');
     this.connectionError.set(null);
 
-    this.socket = io('https://athir-api.vercel.app/room', {
+    this.socket = io('http://189.49.91.92/room', {
       auth: { token },
       // Autorise le fallback HTTP si WebSocket est bloqué par le réseau/proxy.
       transports: ['polling', 'websocket'],

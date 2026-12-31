@@ -46,7 +46,7 @@ export interface SubmitRegistrationDto {
   name: string; email: string; phone?: string; service: string; languageLevel?: string; message: string;
 }
 
-const API = `https://athir-api.vercel.app/api/registrations`;
+const API = `http://189.49.91.92/api/registrations`;
 
 @Injectable({ providedIn: 'root' })
 export class EnrollmentsService {
