@@ -24,14 +24,12 @@ import { Chart, DashboardChartComponent } from './dashboard-chart.component';
 import { DashboardCalendarComponent } from './dashboard-calendar.component';
 import { DashboardClassesComponent } from './dashboard-classes.component';
 
-/** À adapter à vos routes Angular. */
+/** Doit correspondre à app.routes.ts */
 const ROUTES = {
   meetings: '/meetings',
-  chat: '/chat',
   recordings: '/recordings',
   enrollments: '/registrations',
   users: '/accounts',
-  classes: '/classes',
   archive: '/archive',
   site: '/settings/home',
 };
@@ -756,7 +754,6 @@ export class DashboardPageComponent implements OnInit {
     return this.role() === 'founder'
       ? [
           ...admin,
-          link('Classes', 'book', ROUTES.classes),
           link('Enregistrements', 'camera', ROUTES.recordings),
           link('Archive', 'file', ROUTES.archive),
           link('Site public', 'pen', ROUTES.site),
