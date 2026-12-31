@@ -4833,6 +4833,26 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     this.deviceError.set('');
     const revocation = this.revoked[device];
     try {
+      // Les API média sont limitées aux contextes sécurisés. Sans ce contrôle,
+      // un site servi en HTTP affiche un message trompeur pour les trois fonctions.
+      if (!window.isSecureContext) {
+        throw new DOMException(
+          'La caméra, le micro et le partage nécessitent HTTPS.',
+          'SecurityError',
+        );
+      }
+      if (device !== 'screen' && !navigator.mediaDevices?.getUserMedia) {
+        throw new DOMException(
+          'Les API caméra et micro sont indisponibles dans ce navigateur.',
+          'NotSupportedError',
+        );
+      }
+      if (device === 'screen' && !navigator.mediaDevices?.getDisplayMedia) {
+        throw new DOMException(
+          'Le partage d’écran est indisponible dans ce navigateur.',
+          'NotSupportedError',
+        );
+      }
       const stream = await open();
       // L’utilisateur a pu quitter la salle pendant la demande d’autorisation.
       if (this.destroyed || revocation !== this.revoked[device]) {
@@ -4841,19 +4861,41 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
       }
       void this.refreshDevices();
       return stream;
-    } catch {
+    } catch (error: unknown) {
       const label =
         device === 'camera'
           ? 'à la caméra'
           : device === 'mic'
             ? 'au micro'
             : 'au partage d’écran';
-      if (!this.destroyed)
-        this.deviceError.set(
-          'Accès ' +
-            label +
-            ' impossible. Vérifiez les autorisations du navigateur.',
-        );
+      let message =
+        'Accès ' + label + ' impossible. Vérifiez les autorisations du navigateur.';
+      const name = error instanceof DOMException ? error.name : '';
+
+      if (!window.isSecureContext || name === 'SecurityError') {
+        message =
+          'Caméra, micro et partage d’écran nécessitent une connexion HTTPS. ' +
+          'Ouvrez la réunion avec une adresse https:// (localhost est aussi autorisé).';
+      } else if (name === 'NotFoundError') {
+        message =
+          device === 'screen'
+            ? 'Aucun écran ou aucune fenêtre n’a été sélectionné.'
+            : 'Aucun périphérique compatible n’a été trouvé.';
+      } else if (name === 'NotReadableError' || name === 'TrackStartError') {
+        message =
+          'Le périphérique est déjà utilisé par une autre application ou un autre onglet.';
+      } else if (name === 'OverconstrainedError') {
+        if (device === 'camera') this.cameraId.set('');
+        if (device === 'mic') this.micId.set('');
+        message =
+          'Le périphérique sélectionné n’est plus disponible. Choisissez-en un autre.';
+      } else if (name === 'NotSupportedError') {
+        message = 'Cette fonction n’est pas prise en charge par ce navigateur.';
+      }
+
+      // Annuler la boîte de dialogue de partage est une action normale.
+      if (!this.destroyed && !(device === 'screen' && name === 'AbortError'))
+        this.deviceError.set(message);
       return null;
     } finally {
       this.pending.delete(device);
