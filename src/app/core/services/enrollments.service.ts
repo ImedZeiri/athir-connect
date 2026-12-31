@@ -2,6 +2,7 @@ import { Injectable, inject, signal } from '@angular/core';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { AuthService } from './auth.service';
 import { environment } from '../../../environments/environment';
+import { API_BASE } from './api.config';
 
 export type RegistrationStatus =
   'pre_registered' | 'contacted' | 'awaiting_payment' | 'enrolled' | 'completed' | 'cancelled';
@@ -46,7 +47,7 @@ export interface SubmitRegistrationDto {
   name: string; email: string; phone?: string; service: string; languageLevel?: string; message: string;
 }
 
-const API = `http://189.49.91.92/api/registrations`;
+const API = `${API_BASE}/registrations`;
 
 @Injectable({ providedIn: 'root' })
 export class EnrollmentsService {

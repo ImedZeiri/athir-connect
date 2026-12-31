@@ -1,6 +1,7 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { tap } from 'rxjs';
+import { API_BASE } from './api.config';
 
 export type AccountRole = 'student' | 'teacher' | 'manager' | 'founder';
 export type AccountFilter = 'all' | 'student' | 'teacher';
@@ -50,8 +51,8 @@ export interface SchoolClass {
 }
 export type ClassPayload = Omit<SchoolClass, 'id' | 'createdAt' | 'createdBy' | 'updatedBy' | 'updatedAt'> & { memberIds?: number[] };
 
-const API = 'http://189.49.91.92/api/users';
-const CLASSES_API = 'http://189.49.91.92/api/classes';
+const API = `${API_BASE}/users`;
+const CLASSES_API = `${API_BASE}/classes`;
 
 @Injectable({ providedIn: 'root' })
 export class AccountsService {

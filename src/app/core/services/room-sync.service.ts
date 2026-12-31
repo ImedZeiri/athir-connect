@@ -1,6 +1,7 @@
 import { Injectable, signal, inject } from '@angular/core';
 import { io, Socket } from 'socket.io-client';
 import { AuthService } from './auth.service';
+import { API_ORIGIN } from './api.config';
 
 export interface RemoteParticipant {
   socketId: string;
@@ -79,7 +80,7 @@ export class RoomSyncService {
     this.connectionStatus.set('connecting');
     this.connectionError.set(null);
 
-    this.socket = io('http://189.49.91.92/room', {
+    this.socket = io(`${API_ORIGIN}/room`, {
       auth: { token },
       // Autorise le fallback HTTP si WebSocket est bloqué par le réseau/proxy.
       transports: ['polling', 'websocket'],

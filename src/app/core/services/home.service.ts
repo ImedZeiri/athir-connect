@@ -1,7 +1,8 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
+import { API_BASE } from './api.config';
 
-const API = 'http://189.49.91.92/api/home';
+const API = `${API_BASE}/home`;
 
 export interface HomeContent {
   media: {

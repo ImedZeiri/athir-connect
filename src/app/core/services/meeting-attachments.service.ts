@@ -2,6 +2,7 @@ import { Injectable, signal, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { RoomSyncService } from './room-sync.service';
+import { API_BASE } from './api.config';
 
 export type AttachmentKind = 'whiteboard' | 'file';
 
@@ -18,7 +19,7 @@ export interface MeetingAttachment {
 
 export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 
-const API = 'http://189.49.91.92/api';
+const API = API_BASE;
 
 @Injectable({ providedIn: 'root' })
 export class MeetingAttachmentsService {

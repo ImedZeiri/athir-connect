@@ -1,8 +1,9 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { AuthService } from './auth.service';
+import { API_BASE } from './api.config';
 
-const API = 'http://189.49.91.92/api/notifications';
+const API = `${API_BASE}/notifications`;
 
 export interface AppNotification {
   id: number;

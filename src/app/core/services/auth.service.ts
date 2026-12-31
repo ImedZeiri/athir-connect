@@ -2,6 +2,7 @@ import { Injectable, signal, computed, inject } from '@angular/core';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Router } from '@angular/router';
 import { Observable, tap, throwError, catchError, map, of, timeout } from 'rxjs';
+import { API_BASE } from './api.config';
 
 export type UserRole = 'student' | 'teacher' | 'manager' | 'founder';
 
@@ -18,7 +19,7 @@ export interface LoginResponse {
   user: AuthUser;
 }
 
-const API         = 'http://189.49.91.92/api';
+const API         = API_BASE;
 const STORAGE_KEY = 'athir_user';
 const TOKEN_KEY   = 'athir_token';
 

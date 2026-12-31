@@ -1,6 +1,7 @@
 import { Injectable, signal, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
+import { API_BASE } from './api.config';
 
 export type MeetingStatus = 'upcoming' | 'live' | 'ended';
 export type RecurrenceCycle = 'daily' | 'weekly' | 'biweekly' | 'monthly';
@@ -69,7 +70,7 @@ export type JoinResult =
   | { ok: true; meeting: Meeting }
   | { ok: false; error: 'not_found' | 'wrong_password' | 'ended' };
 
-const API = 'http://189.49.91.92/api';
+const API = API_BASE;
 
 @Injectable({ providedIn: 'root' })
 export class MeetingsService {

@@ -1,9 +1,10 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, catchError, map, of } from 'rxjs';
+import { API_BASE } from './api.config';
 
 /** À VÉRIFIER avec vos contrôleurs NestJS : préfixe et chemins sont supposés. */
-const API = 'http://189.49.91.92/api'; // en dev sans proxy : 'http://localhost:3000/api'
+const API = API_BASE;
 const URLS = {
   nextClass: '/meetings/next',
   classes: '/classes',

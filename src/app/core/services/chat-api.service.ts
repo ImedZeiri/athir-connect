@@ -2,9 +2,10 @@ import { Injectable, inject, signal, OnDestroy } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { AuthService } from './auth.service';
 import { io, Socket } from 'socket.io-client';
+import { API_BASE, API_ORIGIN } from './api.config';
 
-const API = 'http://189.49.91.92/api/chat';
-const WS  = 'http://189.49.91.92';
+const API = `${API_BASE}/chat`;
+const WS  = API_ORIGIN;
 
 export interface ChatParticipant { id: number; name: string; avatar: string; }
 export interface ChatConversation {

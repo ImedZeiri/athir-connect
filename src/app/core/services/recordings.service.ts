@@ -1,6 +1,7 @@
 import { Injectable, signal, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
+import { API_BASE } from './api.config';
 
 export interface Recording {
   id: string;
@@ -14,7 +15,7 @@ export interface Recording {
   meetingId?: string;
 }
 
-const API = 'http://189.49.91.92/api';
+const API = API_BASE;
 const PART_SIZE = 8 * 1024 * 1024; // S3 exige au moins 5 Mio, sauf pour la dernière partie
 
 @Injectable({ providedIn: 'root' })
