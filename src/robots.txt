@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+Disallow: /dashboard
+Disallow: /meetings
+Disallow: /recordings
+Disallow: /accounts
+Disallow: /archive
+Disallow: /settings
+
+Sitemap: https://athirconnect.tech/sitemap.xml
