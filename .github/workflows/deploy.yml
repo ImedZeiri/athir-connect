@@ -111,12 +111,18 @@ jobs:
           systemctl enable --now nginx
           systemctl reload nginx
 
-          if [ ! -f "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" ]; then
-              if [ -n "$EMAIL" ]; then
+          # Ne se contente pas de vérifier le fichier : un certificat peut
+          # exister sans être installé dans la configuration Nginx active.
+          if ! nginx -T 2>/dev/null | grep -q "listen 443 ssl"; then
+              if [ -f "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" ]; then
+                  certbot install --cert-name "$DOMAIN" --nginx --redirect
+              elif [ -n "$EMAIL" ]; then
                   certbot --nginx --non-interactive --agree-tos --email "$EMAIL" -d "$DOMAIN" --redirect
               else
                   certbot --nginx --non-interactive --agree-tos --register-unsafely-without-email -d "$DOMAIN" --redirect
               fi
           fi
+          nginx -t
+          systemctl reload nginx
           systemctl enable --now certbot.timer || true
           REMOTE
