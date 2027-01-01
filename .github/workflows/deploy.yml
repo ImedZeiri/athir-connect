@@ -20,6 +20,8 @@ jobs:
       VPS_USER: ${{ secrets.VPS_USER }}
       VPS_PORT: ${{ secrets.VPS_PORT }}
       VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      DOMAIN: athirconnect.com
+      LETSENCRYPT_EMAIL: ${{ secrets.LETSENCRYPT_EMAIL }}
 
     steps:
       - name: Checkout
@@ -55,3 +57,66 @@ jobs:
             "$VPS_USER@$VPS_HOST:/tmp/athir-connect-${GITHUB_SHA}.tgz"
           ssh -p "$PORT" -i "$HOME/.ssh/athir_vps" "$VPS_USER@$VPS_HOST" \
             "set -e; mkdir -p /opt/athir/athir-connect/dist; rm -rf /opt/athir/athir-connect/dist/athir-connect.new; mkdir -p /opt/athir/athir-connect/dist/athir-connect.new; tar -xzf /tmp/athir-connect-${GITHUB_SHA}.tgz -C /opt/athir/athir-connect/dist/athir-connect.new; rm -f /tmp/athir-connect-${GITHUB_SHA}.tgz; rm -rf /opt/athir/athir-connect/dist/athir-connect; mv /opt/athir/athir-connect/dist/athir-connect.new/athir-connect /opt/athir/athir-connect/dist/athir-connect; rmdir /opt/athir/athir-connect/dist/athir-connect.new; pm2 restart athir-front --update-env || PORT=4000 pm2 start dist/athir-connect/server/server.mjs --name athir-front --cwd /opt/athir/athir-connect; pm2 save"
+
+      - name: Configure HTTPS reverse proxy
+        run: |
+          PORT="${VPS_PORT:-22}"
+          ssh -p "$PORT" -i "$HOME/.ssh/athir_vps" "$VPS_USER@$VPS_HOST" \
+            "sudo bash -s -- '$DOMAIN' '$LETSENCRYPT_EMAIL'" <<'REMOTE'
+          set -eu
+          DOMAIN="$1"
+          EMAIL="${2:-}"
+
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y nginx certbot python3-certbot-nginx
+
+          cat > "/etc/nginx/sites-available/$DOMAIN" <<NGINX
+          server {
+              listen 80;
+              listen [::]:80;
+              server_name $DOMAIN;
+
+              location /api/ {
+                  proxy_pass http://127.0.0.1:3000;
+                  proxy_http_version 1.1;
+                  proxy_set_header Host \$host;
+                  proxy_set_header X-Real-IP \$remote_addr;
+                  proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+                  proxy_set_header X-Forwarded-Proto \$scheme;
+              }
+
+              location /socket.io/ {
+                  proxy_pass http://127.0.0.1:3000;
+                  proxy_http_version 1.1;
+                  proxy_set_header Upgrade \$http_upgrade;
+                  proxy_set_header Connection "upgrade";
+                  proxy_set_header Host \$host;
+              }
+
+              location / {
+                  proxy_pass http://127.0.0.1:4000;
+                  proxy_http_version 1.1;
+                  proxy_set_header Host \$host;
+                  proxy_set_header X-Real-IP \$remote_addr;
+                  proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+                  proxy_set_header X-Forwarded-Proto \$scheme;
+              }
+          }
+          NGINX
+
+          ln -sfn "/etc/nginx/sites-available/$DOMAIN" "/etc/nginx/sites-enabled/$DOMAIN"
+          rm -f /etc/nginx/sites-enabled/default
+          nginx -t
+          systemctl enable --now nginx
+          systemctl reload nginx
+
+          if [ ! -f "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" ]; then
+              if [ -n "$EMAIL" ]; then
+                  certbot --nginx --non-interactive --agree-tos --email "$EMAIL" -d "$DOMAIN" --redirect
+              else
+                  certbot --nginx --non-interactive --agree-tos --register-unsafely-without-email -d "$DOMAIN" --redirect
+              fi
+          fi
+          systemctl enable --now certbot.timer || true
+          REMOTE
