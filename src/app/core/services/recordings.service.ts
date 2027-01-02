@@ -71,14 +71,19 @@ export class RecordingsService {
         if (size >= PART_SIZE) flush();
       },
       finish: async (title: string, durationSec: number): Promise<Recording> => {
+        let done: Target | undefined;
         try {
           if (size) flush();
           await queue;
-          const done = await target;
+          done = await target;
+          if (partCount < 1) throw new Error('Enregistrement vide');
           const rec = await retry(() =>
             post<Recording>('/complete', { ...done, partCount, title, meetingId, durationSec }));
           this.recordings.update(list => [rec, ...list]);
           return rec;
+        } catch (error) {
+          if (done) await post('/abort', done).catch(() => undefined);
+          throw error;
         } finally {
           window.removeEventListener('beforeunload', warn);
         }

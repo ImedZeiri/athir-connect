@@ -3765,6 +3765,7 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     context: AudioContext;
     destination: MediaStreamAudioDestinationNode;
     mic?: MediaStreamAudioSourceNode;
+    screen?: { stream: MediaStream; source: MediaStreamAudioSourceNode };
     remotes: Map<string, { stream: MediaStream; source: MediaStreamAudioSourceNode }>;
   };
   private readonly recVideos = new Map<string, HTMLVideoElement>();
@@ -3774,9 +3775,11 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
   private moderationTimer?: ReturnType<typeof setInterval>;
   private readonly recMicSync = effect(() => {
     const mic = this.micStream();
+    const screen = this.screenStream();
     const remotes = this.remoteStreams();
     untracked(() => {
       this.syncRecordingMic(mic);
+      this.syncRecordingScreen(screen);
       this.syncRecordingRemotes(remotes);
     });
   });
@@ -4071,6 +4074,9 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     }
     const stream = await this.request('screen', () =>
       navigator.mediaDevices.getDisplayMedia({
+        // Pris en charge selon le navigateur et la source sélectionnée.
+        // La piste sera aussi envoyée au mixage de l'enregistrement.
+        audio: true,
         video: {
           width: { ideal: 2560 },
           height: { ideal: 1440 },
@@ -4299,6 +4305,11 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
       silence.connect(this.recAudio.destination);
       tone.start();
       this.syncRecordingMic(this.micStream());
+      this.syncRecordingScreen(this.screenStream());
+      // Les participants peuvent déjà être connectés avant le clic sur
+      // « Enregistrer ». Dans ce cas, le signal remoteStreams ne change pas
+      // au démarrage et l'ancien effet ne suffisait pas à brancher leur audio.
+      this.syncRecordingRemotes(this.remoteStreams());
       this.recordSeconds.set(0);
 
       // Vidéo : une image est poussée à CHAQUE tick (requestFrame), même si la scène n’a pas changé
@@ -4430,6 +4441,23 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
     if (mic && mic.getAudioTracks().length) {
       rec.mic = rec.context.createMediaStreamSource(mic);
       rec.mic.connect(rec.destination);
+    }
+  }
+
+  private syncRecordingScreen(screen: MediaStream | null): void {
+    const rec = this.recAudio;
+    if (!rec) return;
+    if (rec.screen && rec.screen.stream !== screen) {
+      rec.screen.source.disconnect();
+      rec.screen = undefined;
+    }
+    if (!screen?.getAudioTracks().length || rec.screen) return;
+    try {
+      const source = rec.context.createMediaStreamSource(screen);
+      source.connect(rec.destination);
+      rec.screen = { stream: screen, source };
+    } catch {
+      // L'audio système dépend du navigateur et de la source partagée.
     }
   }
 
@@ -4773,6 +4801,7 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
   private releaseRecordingResources(): void {
     this.stopRecordingTicker();
     this.recAudio?.mic?.disconnect();
+    this.recAudio?.screen?.source.disconnect();
     this.recAudio?.remotes.forEach(({ source }) => source.disconnect());
     void this.recAudio?.context.close().catch(() => undefined);
     this.recAudio = undefined;
