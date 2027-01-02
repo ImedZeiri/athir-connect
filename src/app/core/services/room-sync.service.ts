@@ -1,7 +1,9 @@
 import { Injectable, signal, inject } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { firstValueFrom } from 'rxjs';
 import { io, Socket } from 'socket.io-client';
 import { AuthService } from './auth.service';
-import { API_ORIGIN } from './api.config';
+import { API_BASE, API_ORIGIN } from './api.config';
 
 export interface RemoteParticipant {
   socketId: string;
@@ -30,7 +32,7 @@ export interface RecordingOffer { from: string; name: string; size: number; type
 export type ModerationEvent = { action: 'disable-mic' | 'disable-camera' | 'lower-hand' | 'remove' };
 export type RoomConnectionStatus = 'idle' | 'connecting' | 'connected' | 'disconnected' | 'error';
 
-const ICE_SERVERS: RTCIceServer[] = [
+const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
 ];
@@ -46,12 +48,15 @@ interface PeerEntry {
 @Injectable({ providedIn: 'root' })
 export class RoomSyncService {
   private readonly auth = inject(AuthService);
+  private readonly http = inject(HttpClient);
   private socket: Socket | null = null;
   private mySocketId = '';
   private intentionalDisconnect = false;
   private readonly pendingIce = new Map<string, RTCIceCandidateInit[]>();
 
   private readonly peers = new Map<string, PeerEntry>();
+  private iceServers: RTCIceServer[] = DEFAULT_ICE_SERVERS;
+  private connectionGeneration = 0;
 
   readonly participants = signal<RemoteParticipant[]>([]);
   readonly messages = signal<RoomMessage[]>([]);
@@ -73,14 +78,26 @@ export class RoomSyncService {
   readonly recordingProgress = signal<number | null>(null);
   private sharedFile: Blob | null = null;
 
-  connect(meetingId: string, cameraOn: boolean, micOn: boolean): void {
+  async connect(meetingId: string, cameraOn: boolean, micOn: boolean): Promise<void> {
     this.disconnect();
+    const generation = ++this.connectionGeneration;
     this.intentionalDisconnect = false;
     this.meetingEnded.set(false);
     const token = this.auth.getToken();
     this.localState = { cameraOn, micOn };
     this.connectionStatus.set('connecting');
     this.connectionError.set(null);
+
+    try {
+      const response = await firstValueFrom(
+        this.http.get<{ iceServers?: RTCIceServer[] }>(`${API_BASE}/meetings/ice-servers`),
+      );
+      if (response.iceServers?.length) this.iceServers = response.iceServers;
+    } catch {
+      // STUN public reste un fallback si Coturn ou l’API sont momentanément indisponibles.
+      this.iceServers = DEFAULT_ICE_SERVERS;
+    }
+    if (this.intentionalDisconnect || generation !== this.connectionGeneration) return;
 
     this.socket = io(`${API_ORIGIN}/room`, {
       auth: { token },
@@ -310,6 +327,7 @@ export class RoomSyncService {
   get myId(): string { return this.mySocketId; }
 
   disconnect(): void {
+    this.connectionGeneration++;
     this.intentionalDisconnect = true;
     this.peers.forEach((_, id) => this.closePeer(id));
     this.socket?.disconnect();
@@ -336,7 +354,7 @@ export class RoomSyncService {
     const existing = this.peers.get(socketId);
     if (existing) return existing;
 
-    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    const pc = new RTCPeerConnection({ iceServers: this.iceServers });
     const entry: PeerEntry = { pc, polite, makingOffer: false, ignoreOffer: false, tracks: new Map() };
 
     pc.onicecandidate = ({ candidate }) => {
