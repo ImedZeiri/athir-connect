@@ -476,15 +476,42 @@
                             ></textarea>
                           </label>
 
-                          <label class="join-field">
-                            <span class="join-field-label">{{ t('app.create.groups') }}</span>
+                          <div class="meeting-audience">
+                            <span class="join-field-label">{{ t('app.create.members') }}</span>
                             <input
-                              type="text" name="meetingGroups" maxlength="300"
-                              [placeholder]="t('app.create.groupsPlaceholder')"
-                              [(ngModel)]="createGroups"
+                              type="search" name="meetingMemberSearch"
+                              [placeholder]="t('app.create.membersPlaceholder')"
+                              [(ngModel)]="createMemberSearch"
                             />
-                            <span class="config-hint">{{ t('app.create.groupsHint') }}</span>
-                          </label>
+                            <div class="audience-list" role="group" [attr.aria-label]="t('app.create.members')">
+                              @for (member of createMembers; track member.id) {
+                                <label class="audience-option">
+                                  <input type="checkbox" [checked]="isCreateMemberSelected(member.id)" (change)="toggleCreateMember(member.id)" />
+                                  <span>{{ member.name }}</span>
+                                  <small>{{ member.email }}</small>
+                                </label>
+                              } @empty {
+                                <span class="config-hint">{{ t('app.create.membersEmpty') }}</span>
+                              }
+                            </div>
+                            <span class="config-hint">{{ createParticipantIds.length }} {{ t('app.create.selected') }}</span>
+                          </div>
+
+                          <div class="meeting-audience">
+                            <span class="join-field-label">{{ t('app.create.groups') }}</span>
+                            <div class="audience-list" role="group" [attr.aria-label]="t('app.create.groups')">
+                              @for (schoolClass of createClasses; track schoolClass.id) {
+                                <label class="audience-option">
+                                  <input type="checkbox" [checked]="isCreateClassSelected(schoolClass.id)" (change)="toggleCreateClass(schoolClass.id)" />
+                                  <span>{{ schoolClass.name }}</span>
+                                  <small>{{ schoolClass.level }}</small>
+                                </label>
+                              } @empty {
+                                <span class="config-hint">{{ t('app.create.groupsEmpty') }}</span>
+                              }
+                            </div>
+                            <span class="config-hint">{{ createClassIds.length }} {{ t('app.create.selected') }}</span>
+                          </div>
 
                           <div class="create-checks">
                             <label class="toggle-check">

@@ -28,6 +28,7 @@ import { LoginModalService } from '../../core/services/login-modal.service';
 import { MeetingModalService } from '../../core/services/meeting-modal.service';
 import { MeetingCreateError, MeetingsService, RecurrenceCycle } from '../../core/services/meetings.service';
 import { NotificationsService } from '../../core/services/notifications.service';
+import { Account, AccountsService, SchoolClass } from '../../core/services/accounts.service';
 
 interface HeaderLink {
   key: string;
@@ -54,6 +55,8 @@ export interface CreateMeetingRequest {
   recurrenceCycle?: RecurrenceCycle;
   description?: string;
   participantGroups: string[];
+  participantIds: number[];
+  classIds: number[];
   recordingEnabled: boolean;
   waitingRoomEnabled: boolean;
 }
@@ -73,6 +76,8 @@ interface CreatedSummary {
   host: string;
   description?: string;
   participantGroups: string[];
+  participantIds: number[];
+  classIds: number[];
   recordingEnabled: boolean;
   waitingRoomEnabled: boolean;
 }
@@ -209,7 +214,12 @@ const FALLBACK_LABELS: Record<string, Dict> = {
     'app.create.descriptionPlaceholder': 'Objectif ou sujets à aborder',
     'app.create.groups': 'Groupes ciblés',
     'app.create.groupsPlaceholder': 'Groupe A, Terminale 2',
-    'app.create.groupsHint': 'En mode local, ces groupes sont enregistrés mais ne filtrent pas encore l’accès.',
+    'app.create.groupsHint': 'Les membres sélectionnés verront cette réunion dans leur espace.',
+    'app.create.members': 'Membres concernés',
+    'app.create.membersPlaceholder': 'Rechercher un membre',
+    'app.create.membersEmpty': 'Aucun membre disponible.',
+    'app.create.groupsEmpty': 'Aucun groupe disponible.',
+    'app.create.selected': 'sélectionné(s)',
     'app.create.recording': 'Autoriser l’enregistrement',
     'app.create.recordingHint': 'L’option est enregistrée ; l’enregistrement dépend du service vidéo.',
     'app.create.waitingRoom': 'Activer la salle d’attente',
@@ -324,7 +334,12 @@ const FALLBACK_LABELS: Record<string, Dict> = {
     'app.create.descriptionPlaceholder': 'Purpose or topics to cover',
     'app.create.groups': 'Target groups',
     'app.create.groupsPlaceholder': 'Group A, Grade 12',
-    'app.create.groupsHint': 'In local mode, groups are saved with the meeting but do not restrict access.',
+    'app.create.groupsHint': 'Selected members will see this meeting in their space.',
+    'app.create.members': 'Members concerned',
+    'app.create.membersPlaceholder': 'Search for a member',
+    'app.create.membersEmpty': 'No member available.',
+    'app.create.groupsEmpty': 'No group available.',
+    'app.create.selected': 'selected',
     'app.create.recording': 'Allow recording',
     'app.create.recordingHint': 'This setting is saved; actual recording depends on the video service.',
     'app.create.waitingRoom': 'Enable waiting room',
@@ -439,7 +454,12 @@ const FALLBACK_LABELS: Record<string, Dict> = {
     'app.create.descriptionPlaceholder': 'Ziel oder Themen des Meetings',
     'app.create.groups': 'Zielgruppen',
     'app.create.groupsPlaceholder': 'Gruppe A, 12. Klasse',
-    'app.create.groupsHint': 'Im lokalen Modus werden Gruppen gespeichert, schränken den Zugriff aber noch nicht ein.',
+    'app.create.groupsHint': 'Ausgewählte Mitglieder sehen dieses Meeting in ihrem Bereich.',
+    'app.create.members': 'Betroffene Mitglieder',
+    'app.create.membersPlaceholder': 'Mitglied suchen',
+    'app.create.membersEmpty': 'Keine Mitglieder verfügbar.',
+    'app.create.groupsEmpty': 'Keine Gruppen verfügbar.',
+    'app.create.selected': 'ausgewählt',
     'app.create.recording': 'Aufzeichnung erlauben',
     'app.create.recordingHint': 'Die Option wird gespeichert; die Aufzeichnung hängt vom Videodienst ab.',
     'app.create.waitingRoom': 'Warteraum aktivieren',
@@ -554,7 +574,12 @@ const FALLBACK_LABELS: Record<string, Dict> = {
     'app.create.descriptionPlaceholder': 'الهدف أو الموضوعات التي ستتم مناقشتها',
     'app.create.groups': 'المجموعات المستهدفة',
     'app.create.groupsPlaceholder': 'المجموعة أ، الصف الثاني عشر',
-    'app.create.groupsHint': 'في الوضع المحلي تُحفظ المجموعات مع الاجتماع، لكنها لا تقيّد الوصول بعد.',
+    'app.create.groupsHint': 'ستظهر هذه الجلسة للأعضاء المحددين في مساحتهم.',
+    'app.create.members': 'الأعضاء المعنيون',
+    'app.create.membersPlaceholder': 'البحث عن عضو',
+    'app.create.membersEmpty': 'لا يوجد أعضاء متاحون.',
+    'app.create.groupsEmpty': 'لا توجد مجموعات متاحة.',
+    'app.create.selected': 'محدد',
     'app.create.recording': 'السماح بالتسجيل',
     'app.create.recordingHint': 'يُحفظ هذا الخيار؛ أما التسجيل الفعلي فيعتمد على خدمة الفيديو.',
     'app.create.waitingRoom': 'تفعيل غرفة الانتظار',
@@ -614,6 +639,7 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
   private readonly loginModal = inject(LoginModalService);
   private readonly meetingModal = inject(MeetingModalService);
   private readonly meetings = inject(MeetingsService);
+  private readonly accountsService = inject(AccountsService);
   readonly notifications = inject(NotificationsService);
 
   @Input() copy: Record<string, string> = {};
@@ -690,6 +716,9 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
   createHost = '';
   createDescription = '';
   createGroups = '';
+  createMemberSearch = '';
+  createParticipantIds: number[] = [];
+  createClassIds: number[] = [];
   createMode: CreateMode = 'now';
   createDate = '';
   createTime = '';
@@ -893,6 +922,40 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
       .map((group) => group.trim())
       .filter(Boolean);
     return [...new Map(groups.map((group) => [group.toLocaleLowerCase(), group] as const)).values()];
+  }
+
+  get createMembers(): Account[] {
+    const search = this.createMemberSearch.trim().toLocaleLowerCase();
+    return this.accountsService.accounts()
+      .filter((account) => account.isActive && account.id !== this.user?.id)
+      .filter((account) => !search || `${account.name} ${account.email}`.toLocaleLowerCase().includes(search))
+      .sort((a, b) => a.name.localeCompare(b.name, this.language));
+  }
+
+  get createClasses(): SchoolClass[] {
+    return this.accountsService.classes()
+      .filter((schoolClass) => schoolClass.active)
+      .sort((a, b) => a.name.localeCompare(b.name, this.language));
+  }
+
+  isCreateMemberSelected(id: number): boolean {
+    return this.createParticipantIds.includes(id);
+  }
+
+  toggleCreateMember(id: number): void {
+    this.createParticipantIds = this.isCreateMemberSelected(id)
+      ? this.createParticipantIds.filter((value) => value !== id)
+      : [...this.createParticipantIds, id];
+  }
+
+  isCreateClassSelected(id: number): boolean {
+    return this.createClassIds.includes(id);
+  }
+
+  toggleCreateClass(id: number): void {
+    this.createClassIds = this.isCreateClassSelected(id)
+      ? this.createClassIds.filter((value) => value !== id)
+      : [...this.createClassIds, id];
   }
 
   /** Brouillon modifié : on ne ferme alors pas la fenêtre sur un clic extérieur. */
@@ -1282,6 +1345,8 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
     this.copiedField = null;
     this.copyError = null;
     this.createError = null;
+    if (!this.accountsService.accounts().length) this.accountsService.load().subscribe({ error: () => {} });
+    if (!this.accountsService.classes().length) this.accountsService.loadClasses().subscribe({ error: () => {} });
     if (!this.createdMeeting && !this.createPending) this.resetCreateDraft();
     this.focusCreateContent();
   }
@@ -1360,6 +1425,8 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
         recurrenceCycle: cycle,
         description,
         participantGroups,
+        participantIds: [...this.createParticipantIds],
+        classIds: [...this.createClassIds],
         recordingEnabled: this.createRecordingEnabled,
         waitingRoomEnabled: this.createWaitingRoomEnabled
       });
@@ -1377,6 +1444,8 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
         host,
         description,
         participantGroups,
+        participantIds: [...this.createParticipantIds],
+        classIds: [...this.createClassIds],
         recordingEnabled: this.createRecordingEnabled,
         waitingRoomEnabled: this.createWaitingRoomEnabled
       };
@@ -1548,6 +1617,9 @@ export class SiteHeaderComponent implements OnInit, AfterViewInit, OnDestroy {
     this.createHost = this.user?.name ?? '';
     this.createDescription = '';
     this.createGroups = '';
+    this.createMemberSearch = '';
+    this.createParticipantIds = [];
+    this.createClassIds = [];
     this.createMode = 'now';
     this.createDate = '';
     this.createTime = '';

@@ -18,6 +18,7 @@ export interface Account {
   isActive: boolean;
   createdAt: string;
   classId: number | null;
+  classIds?: number[];
   /** Renvoyés par le serveur au founder uniquement. */
   createdBy?: Author | null;
   updatedBy?: Author | null;
