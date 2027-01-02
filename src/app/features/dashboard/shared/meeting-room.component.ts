@@ -810,16 +810,18 @@ const DEMO_GUESTS: never[] = [];
               }
             </div>
             @if (canModerate()) {
-              <button
-                type="button"
-                class="control"
-                [class.off]="recording()"
-                (click)="toggleRecording()"
-                [attr.aria-pressed]="recording()"
-              >
-                <span class="orb"><app-meet-icon name="record" /></span
-                ><small>{{ recording() ? 'Arrêter' : 'Enregistrer' }}</small>
-              </button>
+              @if (canRecord()) {
+                <button
+                  type="button"
+                  class="control"
+                  [class.off]="recording()"
+                  (click)="toggleRecording()"
+                  [attr.aria-pressed]="recording()"
+                >
+                  <span class="orb"><app-meet-icon name="record" /></span
+                  ><small>{{ recording() ? 'Arrêter' : 'Enregistrer' }}</small>
+                </button>
+              }
             }
             <button
               type="button"
@@ -3521,6 +3523,9 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
   readonly canModerate = computed(
     () => !!this.meeting.isHost || ['manager', 'founder'].includes(this.role() as string),
   );
+  readonly canRecord = computed(
+    () => this.canModerate() && (this.meeting.recordingEnabled === true || this.recording()),
+  );
   readonly canEnd = this.canModerate;
   readonly showInvite = signal(false);
   readonly removal = signal<Participant | null>(null);
@@ -3528,6 +3533,14 @@ export class MeetingRoomComponent implements OnInit, OnDestroy {
   readonly joined = signal(false);
   readonly roomStatus = this.roomSync.connectionStatus;
   readonly roomError = this.roomSync.connectionError;
+  readonly meetingEnded = this.roomSync.meetingEnded;
+  private readonly closeWhenMeetingEnds = effect(() => {
+    if (!this.meetingEnded()) return;
+    untracked(() => {
+      this.notify('La réunion est terminée.');
+      this.leave();
+    });
+  });
   readonly cameraStream = signal<MediaStream | null>(null);
   readonly micStream = signal<MediaStream | null>(null);
   readonly screenStream = signal<MediaStream | null>(null);

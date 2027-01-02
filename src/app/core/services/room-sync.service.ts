@@ -62,6 +62,7 @@ export class RoomSyncService {
   readonly sharedBoard = signal<string | null>(null);
   readonly connectionStatus = signal<RoomConnectionStatus>('idle');
   readonly connectionError = signal<string | null>(null);
+  readonly meetingEnded = signal(false);
 
   private localStreams: MediaStream[] = [];
   private localState: Record<string, unknown> = {};
@@ -75,6 +76,7 @@ export class RoomSyncService {
   connect(meetingId: string, cameraOn: boolean, micOn: boolean): void {
     this.disconnect();
     this.intentionalDisconnect = false;
+    this.meetingEnded.set(false);
     const token = this.auth.getToken();
     this.localState = { cameraOn, micOn };
     this.connectionStatus.set('connecting');
@@ -92,6 +94,13 @@ export class RoomSyncService {
 
     this.socket.on('connect', () => {
       this.mySocketId = this.socket!.id!;
+      // Après une reconnexion Socket.IO, les identifiants de sockets peuvent
+      // changer. Les anciens RTCPeerConnection ne doivent pas être réutilisés.
+      this.peers.forEach((_, id) => this.closePeer(id));
+      this.pendingIce.clear();
+      this.participants.set([]);
+      this.remoteStreams.set(new Map());
+      this.remoteScreenStream.set(null);
       this.connectionStatus.set('connecting');
       this.socket!.emit('room:join', { meetingId, ...this.localState });
     });
@@ -110,6 +119,14 @@ export class RoomSyncService {
       this.participants.set([]);
       this.mySocketId = '';
       console.warn('[Room] disconnected', reason);
+    });
+
+    this.socket.on('meeting:ended', () => {
+      this.meetingEnded.set(true);
+      this.connectionStatus.set('error');
+      this.connectionError.set('La réunion est terminée.');
+      this.intentionalDisconnect = true;
+      this.socket?.disconnect();
     });
 
     // Les offres partent de onnegotiationneeded, dès qu'un côté a une piste à envoyer.
