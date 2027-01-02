@@ -2320,7 +2320,7 @@ $bp-phone: 560px;
   --cm-soft: #eef2f8;
   --cm-muted: #64748b;
 
-  width: min(400px, calc(100vw - 24px));
+  width: min(440px, calc(100vw - 24px));
   min-width: 0;
   max-block-size: min(78dvh, 600px);
   padding: 0;
@@ -2441,7 +2441,8 @@ $bp-phone: 560px;
     }
 
     input,
-    textarea {
+    textarea,
+    select {
       min-height: 32px;
       padding: 5px 10px;
       border: 1px solid var(--cm-border);
@@ -2537,6 +2538,22 @@ $bp-phone: 560px;
         transform: translateY(1px) rotate(-135deg);
       }
     }
+
+    select {
+      min-height: 32px;
+      padding-inline-end: 30px;
+      appearance: none;
+      background-color: #fff;
+      background-image: linear-gradient(45deg, transparent 50%, var(--cm-muted) 50%), linear-gradient(135deg, var(--cm-muted) 50%, transparent 50%);
+      background-position: calc(100% - 14px) 14px, calc(100% - 10px) 14px;
+      background-repeat: no-repeat;
+      background-size: 4px 4px, 4px 4px;
+      cursor: pointer;
+
+      &:disabled {
+        cursor: not-allowed;
+      }
+    }
   }
 
   .meeting-options-body {
@@ -2575,6 +2592,56 @@ $bp-phone: 560px;
     min-height: 30px;
     font-size: $fs-small;
     border-radius: var(--cm-radius);
+  }
+
+  .meeting-audience {
+    gap: 5px;
+    padding: 9px;
+    border: 1px solid var(--cm-border);
+    border-radius: 10px;
+    background: linear-gradient(180deg, #fbfcff, #f7f9fd);
+
+    > input[type="search"] {
+      min-height: 30px;
+      padding: 5px 9px 5px 30px;
+      border: 1px solid var(--cm-border);
+      border-radius: var(--cm-radius);
+      background-color: #fff;
+      background-image: radial-gradient(circle at 12px 11px, transparent 4px, var(--cm-muted) 4.5px, var(--cm-muted) 5.5px, transparent 6px), linear-gradient(45deg, transparent 48%, var(--cm-muted) 49%, var(--cm-muted) 55%, transparent 56%);
+      background-position: 0 0, 16px 17px;
+      background-repeat: no-repeat;
+      background-size: 24px 24px, 6px 6px;
+      font-size: $fs-small;
+
+      &:focus {
+        border-color: var(--role);
+        outline: none;
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--role) 14%, transparent);
+      }
+    }
+
+    .audience-list {
+      max-height: 132px;
+      border-color: #dce3ef;
+      background: #fff;
+    }
+
+    .audience-option {
+      min-height: 34px;
+      padding: 5px 7px;
+      border: 1px solid transparent;
+      transition: background-color 140ms ease, border-color 140ms ease;
+
+      &:has(input:checked) {
+        border-color: color-mix(in srgb, var(--role) 28%, transparent);
+        background: color-mix(in srgb, var(--role-soft) 72%, #fff);
+      }
+
+      &:hover {
+        border-color: color-mix(in srgb, var(--role) 20%, transparent);
+        background: var(--role-soft);
+      }
+    }
   }
 
   /* ----- Récapitulatif & identifiants ----- */
